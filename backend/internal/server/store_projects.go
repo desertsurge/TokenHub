@@ -419,6 +419,9 @@ func lockTeamForMutation(tx *gorm.DB, teamID string) (AdminResource, error) {
 		}
 		return AdminResource{}, err
 	}
+	if hasGatewayModelPolicyGroupMarker(team.Fields) {
+		return AdminResource{}, NewHTTPError(http.StatusConflict, "model_group_not_organizational_team", "Model policy groups cannot be used as project or membership teams")
+	}
 	return team, nil
 }
 

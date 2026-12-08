@@ -963,6 +963,9 @@ func (s *Server) oauthTeamID(claimValue string) string {
 		return ""
 	}
 	for _, team := range s.store.ListResources("teams") {
+		if isGatewayModelPolicyGroup(team) {
+			continue
+		}
 		for _, value := range []string{
 			team.ID,
 			team.Name,

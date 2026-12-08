@@ -37,8 +37,8 @@ func (s *GormStore) createResourceLocked(kind string, resource AdminResource, up
 	if kind == "teams" && strings.TrimSpace(resource.ID) != "" {
 		var existing AdminResource
 		err := s.db.First(&existing, "kind = ? AND id = ?", kind, resource.ID).Error
-		if err == nil && isGatewayManagedTeam(existing) {
-			return AdminResource{}, gatewayManagedTeamReadOnlyError()
+		if err == nil && (isGatewayManagedTeam(existing) || hasGatewayModelPolicyGroupMarker(existing.Fields)) {
+			return AdminResource{}, managedPolicyTeamMutationError(existing)
 		}
 		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return AdminResource{}, err
@@ -53,6 +53,9 @@ func (s *GormStore) createResourceLocked(kind string, resource AdminResource, up
 	}
 	if resource.Fields == nil {
 		resource.Fields = map[string]any{}
+	}
+	if kind == "teams" && hasGatewayModelPolicyGroupMarker(resource.Fields) {
+		return AdminResource{}, modelPolicyGroupReadOnlyError()
 	}
 	resource.Kind = kind
 	resource.RoutingPolicyBindingKey = nil
@@ -97,8 +100,8 @@ func (s *GormStore) UpdateResource(kind string, id string, patch AdminResource) 
 	if err := s.db.First(&resource, "kind = ? AND id = ?", kind, id).Error; err != nil {
 		return AdminResource{}, notFound(err, "resource_not_found", "Resource not found")
 	}
-	if isGatewayManagedTeam(resource) {
-		return AdminResource{}, gatewayManagedTeamReadOnlyError()
+	if isGatewayManagedTeam(resource) || hasGatewayModelPolicyGroupMarker(resource.Fields) {
+		return AdminResource{}, managedPolicyTeamMutationError(resource)
 	}
 	if patch.Name != "" {
 		resource.Name = patch.Name
@@ -108,6 +111,9 @@ func (s *GormStore) UpdateResource(kind string, id string, patch AdminResource) 
 		resource.Status = patch.Status
 	}
 	if patch.Fields != nil {
+		if kind == "teams" && hasGatewayModelPolicyGroupMarker(patch.Fields) {
+			return AdminResource{}, modelPolicyGroupReadOnlyError()
+		}
 		resource.Fields = patch.Fields
 	}
 	resource.RoutingPolicyBindingKey = nil
@@ -130,8 +136,8 @@ func (s *GormStore) DeleteResource(kind string, id string) error {
 	if err := s.db.First(&resource, "kind = ? AND id = ?", kind, id).Error; err != nil {
 		return notFound(err, "resource_not_found", "Resource not found")
 	}
-	if isGatewayManagedTeam(resource) {
-		return gatewayManagedTeamReadOnlyError()
+	if isGatewayManagedTeam(resource) || hasGatewayModelPolicyGroupMarker(resource.Fields) {
+		return managedPolicyTeamMutationError(resource)
 	}
 	return s.db.Delete(&resource).Error
 }
@@ -145,8 +151,8 @@ func (s *GormStore) DeleteTeam(id string) error {
 		if err != nil {
 			return err
 		}
-		if isGatewayManagedTeam(team) {
-			return gatewayManagedTeamReadOnlyError()
+		if isGatewayManagedTeam(team) || hasGatewayModelPolicyGroupMarker(team.Fields) {
+			return managedPolicyTeamMutationError(team)
 		}
 		var projectLinkCount int64
 		if err := tx.Model(&ProjectTeam{}).Where("team_id = ?", id).Count(&projectLinkCount).Error; err != nil {
@@ -178,6 +184,17 @@ func isGatewayManagedTeam(resource AdminResource) bool {
 
 func gatewayManagedTeamReadOnlyError() error {
 	return NewHTTPError(http.StatusConflict, "integration_managed_team_read_only", "Integration-managed team is read-only")
+}
+
+func modelPolicyGroupReadOnlyError() error {
+	return NewHTTPError(http.StatusConflict, "model_group_managed", "Model policy groups must be managed through the integration API")
+}
+
+func managedPolicyTeamMutationError(resource AdminResource) error {
+	if hasGatewayModelPolicyGroupMarker(resource.Fields) {
+		return modelPolicyGroupReadOnlyError()
+	}
+	return gatewayManagedTeamReadOnlyError()
 }
 
 func (s *GormStore) RunMonitor(id string) (MonitorRunResult, error) {

@@ -142,7 +142,7 @@ func (s *Server) canManageProject(user AdminUser, project Project) bool {
 func (s *Server) activeTeamIDSet() map[string]bool {
 	activeTeams := map[string]bool{}
 	for _, team := range s.store.ListResources("teams") {
-		if team.Status == "" || team.Status == StatusActive {
+		if !isGatewayModelPolicyGroup(team) && (team.Status == "" || team.Status == StatusActive) {
 			activeTeams[team.ID] = true
 		}
 	}
@@ -883,6 +883,15 @@ func (s *Server) findAdminUser(userID string) (AdminUser, bool) {
 
 func (s *Server) filterResourcesForUser(user AdminUser, kind string, resources []AdminResource) []AdminResource {
 	role := normalizeAdminRole(user.Role)
+	if kind == "teams" {
+		filtered := make([]AdminResource, 0, len(resources))
+		for _, resource := range resources {
+			if !isGatewayModelPolicyGroup(resource) {
+				filtered = append(filtered, resource)
+			}
+		}
+		resources = filtered
+	}
 	if s.canViewGlobalOperations(user) {
 		return resources
 	}
@@ -1374,7 +1383,7 @@ func (s *Server) teamCostCenterSet(teamID string) map[string]bool {
 	out := map[string]bool{}
 	teamCostCenter := ""
 	for _, team := range s.store.ListResources("teams") {
-		if team.ID == teamID {
+		if team.ID == teamID && !isGatewayModelPolicyGroup(team) {
 			teamCostCenter = stringField(team.Fields, "cost_center")
 			addScopeValue(out, teamCostCenter)
 			break
