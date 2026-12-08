@@ -28,9 +28,32 @@ func TestGatewayIntegrationMigrationIsRegistered(t *testing.T) {
 		19: "add-gateway-integration-schema",
 		20: "complete-gateway-integration-schema",
 		21: "persist-async-job-user-quota-scope",
+		22: "add-gateway-model-group-assignments",
 	} {
 		if registered[version] != name {
 			t.Errorf("migration version %d = %q, want %q", version, registered[version], name)
+		}
+	}
+}
+
+func TestGatewayModelGroupAssignmentMigrationUpgradesSQLiteSchema(t *testing.T) {
+	database, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "model-group-assignments.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := gatewayModelGroupAssignmentMigration().Go(context.Background(), directSQLMigrationExecer{DB: database}); err != nil {
+			t.Fatalf("apply assignment migration attempt %d: %v", attempt+1, err)
+		}
+	}
+	for _, name := range []string{"gateway_model_group_assignments", "idx_model_group_assignment_principal", "idx_gateway_model_group_assignments_tenant_id"} {
+		var count int
+		if err := database.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE name = ?`, name).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("schema object %s count = %d, want 1", name, count)
 		}
 	}
 }

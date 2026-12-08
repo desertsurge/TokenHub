@@ -142,12 +142,12 @@ func TestGatewaySchemaHistoryRemainsForwardCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade historical ledger: %v", err)
 	}
-	if len(result.Applied) != 7 {
-		t.Fatalf("applied migrations = %+v, want versions 15 through 21", result.Applied)
+	if len(result.Applied) != 8 {
+		t.Fatalf("applied migrations = %+v, want versions 15 through 22", result.Applied)
 	}
 	for i, migration := range result.Applied {
 		if migration.Version != int64(15+i) {
-			t.Fatalf("applied migrations = %+v, want versions 15 through 21", result.Applied)
+			t.Fatalf("applied migrations = %+v, want versions 15 through 22", result.Applied)
 		}
 	}
 	var indexCount int

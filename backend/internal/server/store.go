@@ -129,6 +129,8 @@ type Store interface {
 	ListGatewayModelGroups(tenantExternalID string, filter GatewayModelGroupListFilter, page int, pageSize int) (GatewayModelGroupPage, error)
 	GetGatewayModelGroup(tenantExternalID string, groupID string) (GatewayModelGroup, error)
 	ApplyGatewayModelGroupPolicy(command GatewayModelGroupPolicyCommand, groupID string) (GatewayModelGroup, bool, error)
+	ApplyGatewayModelGroupAssignment(command GatewayModelGroupAssignmentCommand) (GatewayModelGroupAssignmentResult, error)
+	GetGatewayModelGroupAssignment(tenantExternalID string, principalExternalID string) (GatewayModelGroupAssignment, error)
 	CreateGatewayModelAccessKey(input GatewayModelAccessKeyCreateInput) (GatewayModelAccessKeyCreateResult, error)
 	CheckGatewayIntegrationDependencies(input GatewayIntegrationDependencyInput) (GatewayIntegrationDependencyReadiness, error)
 	ListGatewayModelAccessKeys(filter GatewayModelAccessKeyFilter) (GatewayModelAccessKeyPage, error)
