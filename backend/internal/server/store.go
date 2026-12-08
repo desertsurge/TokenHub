@@ -126,7 +126,7 @@ type Store interface {
 	ResolveGatewayManagedOIDCUser(principalID, tenantExternalID, issuer, subject string) (AdminUser, error)
 	GetGatewayIntegrationReconciliation(tenantExternalID string) (GatewayIntegrationReconciliationSummary, error)
 	GetGatewayIntegrationReconciliationWithDetails(tenantExternalID string) (GatewayIntegrationReconciliationSummary, error)
-	ListGatewayModelGroups(tenantExternalID string, page int, pageSize int) (GatewayModelGroupPage, error)
+	ListGatewayModelGroups(tenantExternalID string, filter GatewayModelGroupListFilter, page int, pageSize int) (GatewayModelGroupPage, error)
 	GetGatewayModelGroup(tenantExternalID string, groupID string) (GatewayModelGroup, error)
 	ApplyGatewayModelGroupPolicy(command GatewayModelGroupPolicyCommand, groupID string) (GatewayModelGroup, bool, error)
 	CreateGatewayModelAccessKey(input GatewayModelAccessKeyCreateInput) (GatewayModelAccessKeyCreateResult, error)

@@ -5,9 +5,44 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 )
+
+func TestGatewayModelGroupsAcceptUnicodeNamesWithinCharacterLimit(t *testing.T) {
+	store := NewMemoryStore()
+	store.db.Create(&GatewayTenant{ID: "tenant-row-unicode", ExternalTenantID: "tenant-unicode", Name: "Tenant", Status: StatusActive})
+	store.db.Create(&GatewayPrincipal{ID: "principal-row-unicode", TenantID: "tenant-row-unicode", ExternalPrincipalID: "operator-unicode", Status: StatusActive})
+	app := NewWithConfig(store, Config{IntegrationToken: "integration_token", SecretKey: "test_secret"}).Handler()
+	name := strings.Repeat("研", 80)
+
+	created := doJSON(t, app, http.MethodPost, "/api/internal/model-groups", map[string]any{
+		"request_id": "create-unicode", "trace_id": "trace-unicode", "tenant_id": "tenant-unicode",
+		"external_group_id": "external-unicode", "code": "unicode", "requested_by": "operator-unicode", "expected_revision": 0,
+		"name": name, "description": "", "status": "active", "model_access_mode": "deny_all",
+		"models": []string{}, "quota_template": map[string]any{"daily_tokens": nil, "weekly_tokens": nil},
+	}, "integration_token")
+	if created.Code != http.StatusCreated {
+		t.Fatalf("expected a Unicode group name within 200 characters, got %d: %s", created.Code, created.Body)
+	}
+
+	listed := doJSON(t, app, http.MethodGet, "/api/internal/model-groups?tenant_id=tenant-unicode&name="+url.QueryEscape(name)+"&page=1&page_size=10", nil, "integration_token")
+	if listed.Code != http.StatusOK {
+		t.Fatalf("expected a Unicode group filter within 200 characters, got %d: %s", listed.Code, listed.Body)
+	}
+	var page struct {
+		Data  []GatewayModelGroup `json:"data"`
+		Total int                 `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(listed.Body), &page); err != nil {
+		t.Fatal(err)
+	}
+	if page.Total != 1 || len(page.Data) != 1 || page.Data[0].Name != name {
+		t.Fatalf("unexpected Unicode group page: %+v", page)
+	}
+}
 
 func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	store := NewMemoryStore()
@@ -71,6 +106,20 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	}
 	if page.Total != 2 || len(page.Data) != 2 || page.Data[0].IsDefault || !page.Data[1].IsDefault {
 		t.Fatalf("default group was not atomically replaced: %+v", page)
+	}
+	filtered := doJSON(t, app, http.MethodGet, "/api/internal/model-groups?tenant_id=tenant-1&name=research&status=active&page=1&page_size=10", nil, "integration_token")
+	if filtered.Code != http.StatusOK {
+		t.Fatalf("expected filtered model group page, got %d: %s", filtered.Code, filtered.Body)
+	}
+	var filteredPage struct {
+		Data  []json.RawMessage `json:"data"`
+		Total int               `json:"total"`
+	}
+	if err := json.Unmarshal([]byte(filtered.Body), &filteredPage); err != nil {
+		t.Fatal(err)
+	}
+	if filteredPage.Total != 1 || len(filteredPage.Data) != 1 {
+		t.Fatalf("server-side filters returned an unexpected page: %+v", filteredPage)
 	}
 
 	groupID := page.Data[0].ID

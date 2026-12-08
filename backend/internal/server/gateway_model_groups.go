@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"gorm.io/gorm"
 )
@@ -41,6 +42,11 @@ type GatewayModelGroupPage struct {
 	Page     int                 `json:"page"`
 	PageSize int                 `json:"page_size"`
 	Total    int                 `json:"total"`
+}
+
+type GatewayModelGroupListFilter struct {
+	Name   string
+	Status string
 }
 
 type GatewayModelGroupPolicyInput struct {
@@ -97,7 +103,14 @@ func (s *Server) handleGatewayModelGroups(w http.ResponseWriter, r *http.Request
 		if !s.requireGatewayIntegrationTenant(w, r, tenantID) {
 			return
 		}
-		result, err := s.store.ListGatewayModelGroups(tenantID, page, pageSize)
+		filter := GatewayModelGroupListFilter{
+			Name: strings.TrimSpace(r.URL.Query().Get("name")), Status: strings.TrimSpace(r.URL.Query().Get("status")),
+		}
+		if utf8.RuneCountInString(filter.Name) > 200 || filter.Status != "" && filter.Status != StatusActive && filter.Status != StatusDisabled {
+			writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_model_group_query", "Model group filter is invalid"))
+			return
+		}
+		result, err := s.store.ListGatewayModelGroups(tenantID, filter, page, pageSize)
 		if err != nil {
 			writeError(w, r, err)
 			return
@@ -200,8 +213,8 @@ func normalizeGatewayModelGroupCommand(input GatewayModelGroupPolicyInput, updat
 	}
 	if command.RequestID == "" || len(command.RequestID) > 200 || command.TraceID == "" || len(command.TraceID) > 200 || command.TenantID == "" || len(command.TenantID) > 200 ||
 		command.ExternalGroupID == "" || len(command.ExternalGroupID) > 200 || command.Code == "" || len(command.Code) > 100 ||
-		command.RequestedBy == "" || len(command.RequestedBy) > 200 || command.Name == "" || len(command.Name) > 200 ||
-		len(command.Description) > 500 || command.ExpectedRevision < 0 || input.Models == nil {
+		command.RequestedBy == "" || len(command.RequestedBy) > 200 || command.Name == "" || utf8.RuneCountInString(command.Name) > 200 ||
+		utf8.RuneCountInString(command.Description) > 500 || command.ExpectedRevision < 0 || input.Models == nil {
 		return GatewayModelGroupPolicyCommand{}, invalidGatewayModelGroupRequest("Group identity, description, models, or revision is invalid")
 	}
 	if update && input.Description == nil {
@@ -299,7 +312,7 @@ func gatewayModelGroupAuditCorrelation(tenantID string, requestID string) string
 	return "model_group:" + hex.EncodeToString(digest[:])
 }
 
-func (s *GormStore) ListGatewayModelGroups(tenantExternalID string, page int, pageSize int) (GatewayModelGroupPage, error) {
+func (s *GormStore) ListGatewayModelGroups(tenantExternalID string, filter GatewayModelGroupListFilter, page int, pageSize int) (GatewayModelGroupPage, error) {
 	tenantExternalID = strings.TrimSpace(tenantExternalID)
 	if tenantExternalID == "" || page < 1 || page > 10_000 || pageSize < 1 || pageSize > 100 {
 		return GatewayModelGroupPage{}, invalidGatewayModelGroupRequest("Tenant and page are required")
@@ -313,9 +326,14 @@ func (s *GormStore) ListGatewayModelGroups(tenantExternalID string, page int, pa
 	}
 	items := make([]GatewayModelGroup, 0)
 	for _, resource := range groups {
-		if isGatewayModelPolicyGroup(resource) && stringField(resource.Fields, "tenant_id") == tenantExternalID {
-			items = append(items, gatewayModelGroupFromResource(resource))
+		if !isGatewayModelPolicyGroup(resource) || stringField(resource.Fields, "tenant_id") != tenantExternalID {
+			continue
 		}
+		group := gatewayModelGroupFromResource(resource)
+		if filter.Status != "" && group.Status != filter.Status || filter.Name != "" && !strings.Contains(strings.ToLower(group.Name), strings.ToLower(filter.Name)) {
+			continue
+		}
+		items = append(items, group)
 	}
 	total := len(items)
 	start := (page - 1) * pageSize
