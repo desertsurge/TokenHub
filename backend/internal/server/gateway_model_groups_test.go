@@ -89,6 +89,26 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	if second.Code != http.StatusCreated {
 		t.Fatalf("expected second group creation, got %d: %s", second.Code, second.Body)
 	}
+	snapshot := doJSON(t, app, http.MethodGet, "/api/internal/model-groups/resolution-snapshot?tenant_id=tenant-1", nil, "integration_token")
+	if snapshot.Code != http.StatusOK {
+		t.Fatalf("expected atomic group snapshot, got %d: %s", snapshot.Code, snapshot.Body)
+	}
+	var policySnapshot struct {
+		PolicySnapshotRevision int64 `json:"policy_snapshot_revision"`
+		Groups                 []struct {
+			ExternalID string `json:"external_group_id"`
+			Revision   int64  `json:"policy_revision"`
+			IsDefault  bool   `json:"is_default"`
+		} `json:"groups"`
+	}
+	if err := json.Unmarshal([]byte(snapshot.Body), &policySnapshot); err != nil {
+		t.Fatal(err)
+	}
+	if policySnapshot.PolicySnapshotRevision != 2 || len(policySnapshot.Groups) != 2 || policySnapshot.Groups[0].ExternalID != "external-a" ||
+		policySnapshot.Groups[0].Revision != 2 || policySnapshot.Groups[0].IsDefault ||
+		policySnapshot.Groups[1].ExternalID != "external-b" || !policySnapshot.Groups[1].IsDefault {
+		t.Fatalf("unexpected group resolution snapshot: %+v", policySnapshot)
+	}
 
 	listed := doJSON(t, app, http.MethodGet, "/api/internal/model-groups?tenant_id=tenant-1&page=1&page_size=10", nil, "integration_token")
 	if listed.Code != http.StatusOK {
@@ -132,6 +152,16 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	}, "integration_token")
 	if updated.Code != http.StatusOK {
 		t.Fatalf("expected group update, got %d: %s", updated.Code, updated.Body)
+	}
+	updatedSnapshot := doJSON(t, app, http.MethodGet, "/api/internal/model-groups/resolution-snapshot?tenant_id=tenant-1", nil, "integration_token")
+	var updatedPolicySnapshot struct {
+		PolicySnapshotRevision int64 `json:"policy_snapshot_revision"`
+	}
+	if err := json.Unmarshal([]byte(updatedSnapshot.Body), &updatedPolicySnapshot); err != nil {
+		t.Fatal(err)
+	}
+	if updatedPolicySnapshot.PolicySnapshotRevision != 3 {
+		t.Fatalf("expected tenant policy snapshot revision 3 after update, got %d", updatedPolicySnapshot.PolicySnapshotRevision)
 	}
 
 	stale := doJSON(t, app, http.MethodPatch, "/api/internal/model-groups/"+groupID, map[string]any{
@@ -298,5 +328,21 @@ func TestGatewayModelGroupsProtectGenericTeamMarkersAndTenantSignature(t *testin
 	}
 	if status := request("tenant-1", validSignature); status != http.StatusConflict {
 		t.Fatalf("valid signature must reach tenant availability check: %d", status)
+	}
+	snapshotPath := "/api/internal/model-groups/resolution-snapshot?tenant_id=tenant-1"
+	snapshotRequest := func(signature string) int {
+		req := httptest.NewRequest(http.MethodGet, snapshotPath, bytes.NewReader(nil))
+		req.Header.Set("Authorization", "Bearer integration_token")
+		req.Header.Set("X-Integration-Tenant-Id", "tenant-1")
+		req.Header.Set("X-Integration-Tenant-Signature", signature)
+		response := httptest.NewRecorder()
+		app.ServeHTTP(response, req)
+		return response.Code
+	}
+	if status := snapshotRequest(""); status != http.StatusUnauthorized {
+		t.Fatalf("unsigned snapshot request: %d", status)
+	}
+	if status := snapshotRequest(gatewayIntegrationTenantSignature("context_secret", http.MethodGet, "/api/internal/model-groups/resolution-snapshot", "tenant-1")); status != http.StatusConflict {
+		t.Fatalf("signed snapshot request must reach tenant availability check: %d", status)
 	}
 }

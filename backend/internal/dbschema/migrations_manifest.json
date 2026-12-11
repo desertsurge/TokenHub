@@ -184,6 +184,51 @@
       "checksum": "tokenhub-schema-async-job-user-quota-scope-v1",
       "lock_timeout_seconds": 30,
       "statement_budget": 5
+    },
+    {
+      "version": 22,
+      "name": "add-gateway-model-group-assignments",
+      "phase": "expand",
+      "dialect": "",
+      "checksum": "tokenhub-schema-gateway-model-group-assignments-v1",
+      "lock_timeout_seconds": 30,
+      "statement_budget": 4
+    },
+    {
+      "version": 23,
+      "name": "add-gateway-model-group-enforcement",
+      "phase": "expand",
+      "dialect": "",
+      "checksum": "tokenhub-schema-gateway-model-group-enforcement-v1",
+      "lock_timeout_seconds": 30,
+      "statement_budget": 3
+    },
+    {
+      "version": 24,
+      "name": "add-gateway-model-group-policy-snapshot-revision",
+      "phase": "expand",
+      "dialect": "",
+      "checksum": "tokenhub-schema-gateway-model-group-policy-snapshot-revision-v1",
+      "lock_timeout_seconds": 30,
+      "statement_budget": 2
+    },
+    {
+      "version": 25,
+      "name": "persist-model-group-user-quota-admissions",
+      "phase": "expand",
+      "dialect": "",
+      "checksum": "tokenhub-schema-model-group-user-quota-admissions-v1",
+      "lock_timeout_seconds": 30,
+      "statement_budget": 4
+    },
+    {
+      "version": 26,
+      "name": "add-gateway-user-quota-overrides",
+      "phase": "expand",
+      "dialect": "",
+      "checksum": "tokenhub-schema-gateway-user-quota-overrides-v1",
+      "lock_timeout_seconds": 30,
+      "statement_budget": 2
     }
   ]
 }

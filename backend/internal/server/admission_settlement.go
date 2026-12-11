@@ -1,6 +1,7 @@
 package server
 
 import (
+	"net/http"
 	"strings"
 	"time"
 )
@@ -30,6 +31,25 @@ func quotaActualTokens(call CallContext, usage Usage) int64 {
 		actualTokens = call.ReservedTokens
 	}
 	return actualTokens
+}
+
+func modelGroupQuotaUsageIsUnknown(call CallContext, usage Usage, statusCode int) bool {
+	if call.modelGroupQuotaUsageUnknown {
+		return true
+	}
+	if quotaActualTokens(call, usage) == 0 {
+		if statusCode >= http.StatusOK && statusCode < http.StatusMultipleChoices {
+			return true
+		}
+		if statusCode >= http.StatusBadRequest {
+			for _, attempt := range call.RouteAttempts {
+				if attempt.Invoked {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 func imageJobAdmissionCall(job ImageJob) CallContext {

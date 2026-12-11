@@ -283,11 +283,20 @@ func (s *Server) responseWorker(index int) {
 	owner := s.responseInstanceID + ":" + NewID("slot")
 	timer := time.NewTimer(0)
 	defer timer.Stop()
+	lastQuotaRecovery := time.Time{}
 	for {
 		select {
 		case <-s.responseContext.Done():
 			return
 		case <-timer.C:
+		}
+		if index == 0 && time.Since(lastQuotaRecovery) >= time.Minute {
+			lastQuotaRecovery = time.Now()
+			if quotaStore, ok := s.store.(*GormStore); ok {
+				if _, err := quotaStore.recoverModelGroupUserQuotaAdmissions(s.responseContext); err != nil {
+					log.Printf("[tokenhub] model group quota recovery failed: %v", err)
+				}
+			}
 		}
 		requeued, failed, cancelled, err := s.store.RecoverResponseJobs(resultTTL)
 		if err != nil {

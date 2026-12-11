@@ -708,7 +708,6 @@ func (s *Server) processImageJob(work imageJobWork) {
 		return
 	}
 	if !claimed {
-		s.finishImageGatewayCall(work.call, RouteSelection{}, Usage{}, http.StatusConflict, "image_job_not_queued", work.clientIP, work.userAgent)
 		return
 	}
 	if _, _, err := s.store.AuthorizeAsyncJob(job.ProjectID, job.APIKeyID, job.AttributedUserID, job.Model, work.clientIP); err != nil {

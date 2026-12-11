@@ -591,6 +591,11 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 			return err
 		}
 	}
+	if call.Key.ManagedBy == gatewayModelAccessKeyManagedBy && call.Key.PrincipalType == "user" {
+		if err := s.settleModelGroupUserQuotaIfReserved(tx, call.RequestID, quotaActualTokens(call, usage), modelGroupQuotaUsageIsUnknown(call, usage, statusCode)); err != nil {
+			return err
+		}
+	}
 	if call.UserQuotaEnabled {
 		if err := s.lockScopeForUpdate(tx, "user_quota", call.UserQuotaID); err != nil {
 			return err
@@ -1029,6 +1034,9 @@ func (s *GormStore) rollbackImageJobAdmission(tx *gorm.DB, job ImageJob) error {
 	}
 	attributedUserID := strings.TrimSpace(job.AttributedUserID)
 	if err := s.lockScopeForUpdate(tx, "api_key", job.APIKeyID); err != nil {
+		return err
+	}
+	if err := s.settleModelGroupUserQuotaIfReserved(tx, job.RequestID, 0, job.Status != imageJobStatusQueued); err != nil {
 		return err
 	}
 	admittedAt := *job.AdmittedAt

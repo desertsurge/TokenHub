@@ -26,9 +26,11 @@ func (s *Server) registerGatewayRoutes() {
 	s.mux.HandleFunc("/api/internal/integration/dependencies", s.handleGatewayIntegrationDependencies)
 	s.mux.HandleFunc("/api/internal/models", s.handleGatewayModels)
 	s.mux.HandleFunc("/api/internal/model-groups", s.handleGatewayModelGroups)
+	s.mux.HandleFunc("/api/internal/model-groups/resolution-snapshot", s.handleGatewayModelGroupResolutionSnapshot)
 	s.mux.HandleFunc("/api/internal/model-groups/", s.handleGatewayModelGroupItem)
 	s.mux.HandleFunc("/api/internal/model-group-assignments", s.handleGatewayModelGroupAssignments)
 	s.mux.HandleFunc("/api/internal/model-group-assignments/", s.handleGatewayModelGroupAssignmentItem)
+	s.mux.HandleFunc("/api/internal/model-group-enforcement", s.handleGatewayModelGroupEnforcement)
 	s.mux.HandleFunc("/api/internal/providers", s.handleGatewayProviders)
 	s.mux.HandleFunc("/api/internal/routes", s.handleGatewayRoutes)
 	s.mux.HandleFunc("/api/internal/model-access-keys", s.handleGatewayModelAccessKeys)
@@ -36,6 +38,8 @@ func (s *Server) registerGatewayRoutes() {
 	s.mux.HandleFunc("/api/internal/request-logs", s.handleGatewayRequestLogs)
 	s.mux.HandleFunc("/api/internal/usage", s.handleGatewayUsage)
 	s.mux.HandleFunc("/api/internal/user-quota", s.handleGatewayUserQuota)
+	s.mux.HandleFunc("/api/internal/user-quota-overrides", s.handleGatewayUserQuotaOverrides)
+	s.mux.HandleFunc("/api/internal/user-quota-overrides/", s.handleGatewayUserQuotaOverrideItem)
 }
 
 type GatewayIntegrationEvent struct {

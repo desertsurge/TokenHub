@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"net/http"
 	"strings"
 	"time"
 
@@ -520,6 +521,9 @@ func (s *GormStore) ShutdownResponseJob(id string, owner string, epoch int64, re
 			if result.Error != nil || result.RowsAffected != 1 {
 				return result.Error
 			}
+			if err := s.retainModelGroupUserQuotaIfReserved(tx, job.RequestID); err != nil {
+				return err
+			}
 			if job.RequestID != "" {
 				if err := s.deleteRequestConcurrencyLeases(tx, job.RequestID); err != nil {
 					return err
@@ -590,6 +594,9 @@ func (s *GormStore) rollbackResponseJobAdmission(tx *gorm.DB, job ResponseJob) e
 		return err
 	}
 	if err := s.lockScopeForUpdate(tx, "api_key", job.APIKeyID); err != nil {
+		return err
+	}
+	if err := s.settleModelGroupUserQuotaIfReserved(tx, job.RequestID, 0, false); err != nil {
 		return err
 	}
 	if job.RedisBillingAdmitted {
@@ -885,6 +892,7 @@ func (s *GormStore) FinalizeResponseJob(call CallContext, id string, owner strin
 				return err
 			}
 			if existing == 0 {
+				call.modelGroupQuotaUsageUnknown = job.Phase == responseJobPhaseDispatched && statusCode >= http.StatusBadRequest && quotaActualTokens(call, usage) == 0
 				if err := s.finishCallTransaction(tx, call, route, usage, statusCode, errorCode, clientIP, userAgent, now, elapsed); err != nil {
 					return err
 				}
@@ -946,7 +954,16 @@ func recordLostResponseJobRequest(tx *gorm.DB, job ResponseJob, statusCode int, 
 }
 
 func (s *GormStore) refundUndispatchedResponseJobReservation(tx *gorm.DB, job ResponseJob) error {
-	if job.Phase != responseJobPhaseAdmitted || job.ReservedTokens <= 0 {
+	if job.Phase == responseJobPhaseDispatched {
+		return s.retainModelGroupUserQuotaIfReserved(tx, job.RequestID)
+	}
+	if job.Phase != responseJobPhaseAdmitted {
+		return nil
+	}
+	if err := s.settleModelGroupUserQuotaIfReserved(tx, job.RequestID, 0, false); err != nil {
+		return err
+	}
+	if job.ReservedTokens <= 0 {
 		return nil
 	}
 	if err := s.ensureAsyncJobUserQuotaScope(tx, &job); err != nil {

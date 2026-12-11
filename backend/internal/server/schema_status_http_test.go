@@ -46,10 +46,10 @@ func TestAdminSchemaStatusEndpoint(t *testing.T) {
 	if err := json.NewDecoder(recorder.Body).Decode(&payload); err != nil {
 		t.Fatal(err)
 	}
-	if !payload.Ready || payload.SchemaVersion != 22 {
+	if !payload.Ready || payload.SchemaVersion != 26 {
 		t.Fatalf("expected ready expanded status, got %+v", payload)
 	}
-	if payload.Compatibility.TargetVersion != 22 || payload.Compatibility.MinCompatible != 22 || payload.Compatibility.MaxCompatible != 22 {
+	if payload.Compatibility.TargetVersion != 26 || payload.Compatibility.MinCompatible != 26 || payload.Compatibility.MaxCompatible != 26 {
 		t.Fatalf("unexpected compatibility manifest: %+v", payload.Compatibility)
 	}
 	if len(payload.Instances) != 1 || payload.Instances[0]["release"] != "v0.5.0-schema-test" {

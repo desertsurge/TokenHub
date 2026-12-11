@@ -73,6 +73,17 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 	if !modelAllowedByScopes(privateProject, privateKey, modelName) {
 		return admission, ErrModelNotAllowed
 	}
+	if privateKey.ManagedBy == gatewayModelAccessKeyManagedBy && privateKey.PrincipalType == "user" {
+		if err := s.lockScopeForSharedRead(tx, "model_group_tenant", privateKey.TenantExternalID); err != nil {
+			return admission, err
+		}
+		if err := s.lockScopeForSharedRead(tx, "model_group_assignment_principal", privateKey.TenantExternalID+":"+privateKey.PrincipalExternalID); err != nil {
+			return admission, err
+		}
+	}
+	if err := authorizeGatewayModelGroup(tx, privateKey, modelName); err != nil {
+		return admission, err
+	}
 	keyLimits := privateKey.Limits
 	keyLimits.RateLimitRPM = 0
 	keyLimits.TokenLimitTPM = 0
@@ -114,6 +125,9 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 	fillMissingKeyQuotaLimitScopes(&minuteLimitScopes, effectiveLimits)
 	now, err := s.databaseNow(tx)
 	if err != nil {
+		return admission, err
+	}
+	if err := s.reserveEffectiveModelGroupQuota(tx, privateKey, requestID, now, tokenReservation); err != nil {
 		return admission, err
 	}
 	measuredAt := time.Now()

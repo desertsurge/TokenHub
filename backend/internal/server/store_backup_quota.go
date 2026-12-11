@@ -356,8 +356,19 @@ func (s *GormStore) accessibleModelsInScope(db *gorm.DB, project Project, privat
 		Find(&models).Error; err != nil {
 		return nil
 	}
+	allowedGroupModelIDs, err := gatewayModelGroupAllowedModelIDs(db, privateKey)
+	if err != nil {
+		return nil
+	}
 	items := make([]Model, 0, len(models))
-	items = append(items, models...)
+	for _, model := range models {
+		if allowedGroupModelIDs != nil {
+			if _, allowed := allowedGroupModelIDs[model.ID]; !allowed {
+				continue
+			}
+		}
+		items = append(items, model)
+	}
 	return items
 }
 

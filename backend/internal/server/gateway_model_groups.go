@@ -44,6 +44,27 @@ type GatewayModelGroupPage struct {
 	Total    int                 `json:"total"`
 }
 
+type GatewayModelGroupResolutionItem struct {
+	ExternalGroupID string `json:"external_group_id"`
+	Status          string `json:"status"`
+	PolicyRevision  int64  `json:"policy_revision"`
+	IsDefault       bool   `json:"is_default"`
+}
+
+type GatewayModelGroupResolutionSnapshot struct {
+	PolicySnapshotRevision int64                             `json:"policy_snapshot_revision"`
+	Groups                 []GatewayModelGroupResolutionItem `json:"groups"`
+}
+
+type GatewayModelGroupPolicyRevision struct {
+	TenantExternalID string `gorm:"primaryKey"`
+	Revision         int64
+}
+
+func (GatewayModelGroupPolicyRevision) TableName() string {
+	return "gateway_model_group_policy_revisions"
+}
+
 type GatewayModelGroupListFilter struct {
 	Name   string
 	Status string
@@ -189,6 +210,26 @@ func (s *Server) handleGatewayModelGroupItem(w http.ResponseWriter, r *http.Requ
 	default:
 		writeError(w, r, NewHTTPError(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed"))
 	}
+}
+
+func (s *Server) handleGatewayModelGroupResolutionSnapshot(w http.ResponseWriter, r *http.Request) {
+	if !s.requireGatewayIntegrationToken(w, r) {
+		return
+	}
+	if r.Method != http.MethodGet {
+		writeError(w, r, NewHTTPError(http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed"))
+		return
+	}
+	tenantID := strings.TrimSpace(r.URL.Query().Get("tenant_id"))
+	if !s.requireGatewayIntegrationTenant(w, r, tenantID) {
+		return
+	}
+	snapshot, err := s.store.GetGatewayModelGroupResolutionSnapshot(tenantID)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, snapshot)
 }
 
 func normalizeGatewayModelGroupCommand(input GatewayModelGroupPolicyInput, update bool) (GatewayModelGroupPolicyCommand, error) {
@@ -345,6 +386,52 @@ func (s *GormStore) ListGatewayModelGroups(tenantExternalID string, filter Gatew
 		end = total
 	}
 	return GatewayModelGroupPage{Items: items[start:end], Page: page, PageSize: pageSize, Total: total}, nil
+}
+
+// GetGatewayModelGroupResolutionSnapshot reads a tenant's policy summary under the same scope lock as policy writes.
+func (s *GormStore) GetGatewayModelGroupResolutionSnapshot(tenantExternalID string) (GatewayModelGroupResolutionSnapshot, error) {
+	tenantExternalID = strings.TrimSpace(tenantExternalID)
+	if tenantExternalID == "" {
+		return GatewayModelGroupResolutionSnapshot{}, invalidGatewayModelGroupRequest("Tenant is required")
+	}
+	snapshot := GatewayModelGroupResolutionSnapshot{Groups: []GatewayModelGroupResolutionItem{}}
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := s.lockScopeForSharedRead(tx, "model_group_tenant", tenantExternalID); err != nil {
+			return err
+		}
+		var tenant GatewayTenant
+		if err := tx.First(&tenant, "external_tenant_id = ? AND status = ? AND deleted_at IS NULL", tenantExternalID, StatusActive).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewHTTPError(http.StatusConflict, "gateway_tenant_unavailable", "Gateway tenant projection is not active")
+			}
+			return err
+		}
+		var policyRevision GatewayModelGroupPolicyRevision
+		if err := tx.First(&policyRevision, "tenant_external_id = ?", tenantExternalID).Error; err != nil {
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
+		snapshot.PolicySnapshotRevision = policyRevision.Revision
+		var resources []AdminResource
+		if err := tx.Where("kind = ?", "teams").Order("created_at asc, id asc").Find(&resources).Error; err != nil {
+			return err
+		}
+		for _, resource := range resources {
+			if !isGatewayModelPolicyGroup(resource) || stringField(resource.Fields, "tenant_id") != tenantExternalID {
+				continue
+			}
+			group := gatewayModelGroupFromResource(resource)
+			snapshot.Groups = append(snapshot.Groups, GatewayModelGroupResolutionItem{
+				ExternalGroupID: group.ExternalGroupID,
+				Status:          group.Status,
+				PolicyRevision:  group.PolicyRevision,
+				IsDefault:       group.IsDefault,
+			})
+		}
+		return nil
+	})
+	return snapshot, err
 }
 
 func (s *GormStore) GetGatewayModelGroup(tenantExternalID string, groupID string) (GatewayModelGroup, error) {
@@ -517,6 +604,9 @@ func (s *GormStore) ApplyGatewayModelGroupPolicy(command GatewayModelGroupPolicy
 			}
 			return err
 		}
+		if err := bumpGatewayModelGroupPolicyRevision(tx, command.TenantID); err != nil {
+			return err
+		}
 		beforeSnapshot := map[string]any{"group": beforeGroup}
 		if len(replacedDefaultsBefore) > 0 {
 			beforeSnapshot["replaced_defaults"] = replacedDefaultsBefore
@@ -537,6 +627,16 @@ func (s *GormStore) ApplyGatewayModelGroupPolicy(command GatewayModelGroupPolicy
 		return GatewayModelGroup{}, false, err
 	}
 	return result, created, nil
+}
+
+func bumpGatewayModelGroupPolicyRevision(tx *gorm.DB, tenantExternalID string) error {
+	if err := tx.Exec(`INSERT INTO gateway_model_group_policy_revisions (tenant_external_id, revision)
+		VALUES (?, 0) ON CONFLICT (tenant_external_id) DO NOTHING`, tenantExternalID).Error; err != nil {
+		return err
+	}
+	return tx.Model(&GatewayModelGroupPolicyRevision{}).
+		Where("tenant_external_id = ?", tenantExternalID).
+		UpdateColumn("revision", gorm.Expr("revision + 1")).Error
 }
 
 func validateGatewayModelGroupModels(tx *gorm.DB, command GatewayModelGroupPolicyCommand) error {

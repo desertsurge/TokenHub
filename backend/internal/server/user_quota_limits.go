@@ -21,8 +21,8 @@ type userQuotaTokenTemplate struct {
 }
 
 type userQuotaTokenOverride struct {
-	Limit     int64
-	ExpiresAt *time.Time
+	Limit     int64      `json:"limit"`
+	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 }
 
 type userQuotaTokenOverrides struct {

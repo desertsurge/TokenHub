@@ -1410,9 +1410,10 @@ type CallContext struct {
 	// response started. It replaces the status-code projection for interruption
 	// classification: once a stream commits, the HTTP status cannot change, so
 	// the failure fact must travel as a flag rather than a derived status.
-	StreamFailed   bool
-	Affinity       *RequestAffinity
-	requestContext context.Context
+	StreamFailed                bool
+	Affinity                    *RequestAffinity
+	requestContext              context.Context
+	modelGroupQuotaUsageUnknown bool
 }
 
 // measuredStart reports when the call began, on the clock its duration is

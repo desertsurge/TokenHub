@@ -119,6 +119,9 @@ func authorizeAsyncJobScope(tx *gorm.DB, key APIKey, scope asyncJobScope) (Proje
 	if !modelAllowedByScopes(project, key, scope.Model) {
 		return Project{}, APIKey{}, ErrModelNotAllowed
 	}
+	if err := authorizeGatewayModelGroup(tx, key, scope.Model); err != nil {
+		return Project{}, APIKey{}, err
+	}
 	return project, key, nil
 }
 

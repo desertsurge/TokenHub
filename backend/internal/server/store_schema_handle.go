@@ -104,6 +104,10 @@ func SchemaMigrationRegistry() []dbschema.Migration {
 		adminOAuthNonceNullabilityMigration(),
 		asyncJobUserQuotaScopeMigration(),
 		gatewayModelGroupAssignmentMigration(),
+		gatewayModelGroupEnforcementMigration(),
+		gatewayModelGroupPolicyRevisionMigration(),
+		modelGroupQuotaAdmissionMigration(),
+		gatewayUserQuotaOverrideMigration(),
 		{
 			Version:          7,
 			Name:             "add-gateway-control-plane-schema-sqlite",

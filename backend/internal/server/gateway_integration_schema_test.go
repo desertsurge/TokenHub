@@ -29,10 +29,57 @@ func TestGatewayIntegrationMigrationIsRegistered(t *testing.T) {
 		20: "complete-gateway-integration-schema",
 		21: "persist-async-job-user-quota-scope",
 		22: "add-gateway-model-group-assignments",
+		23: "add-gateway-model-group-enforcement",
+		24: "add-gateway-model-group-policy-snapshot-revision",
+		25: "persist-model-group-user-quota-admissions",
+		26: "add-gateway-user-quota-overrides",
 	} {
 		if registered[version] != name {
 			t.Errorf("migration version %d = %q, want %q", version, registered[version], name)
 		}
+	}
+}
+
+func TestGatewayModelGroupPolicyRevisionMigrationUpgradesSQLiteSchema(t *testing.T) {
+	database, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "model-group-policy-revision.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := gatewayModelGroupPolicyRevisionMigration().Go(context.Background(), directSQLMigrationExecer{DB: database}); err != nil {
+			t.Fatalf("apply policy revision migration attempt %d: %v", attempt+1, err)
+		}
+	}
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'gateway_model_group_policy_revisions'`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("policy revision table count = %d, want 1", count)
+	}
+}
+
+func TestGatewayModelGroupEnforcementMigrationUpgradesSQLiteSchema(t *testing.T) {
+	database, err := sql.Open("sqlite3", filepath.Join(t.TempDir(), "model-group-enforcement.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	if _, err := database.Exec(`CREATE TABLE gateway_tenants (id text PRIMARY KEY, external_tenant_id text)`); err != nil {
+		t.Fatal(err)
+	}
+	for attempt := 0; attempt < 2; attempt++ {
+		if err := gatewayModelGroupEnforcementMigration().Go(context.Background(), directSQLMigrationExecer{DB: database}); err != nil {
+			t.Fatalf("apply enforcement migration attempt %d: %v", attempt+1, err)
+		}
+	}
+	var count int
+	if err := database.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('gateway_tenants') WHERE name = 'model_group_enforcement_enabled' AND "notnull" = 1`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("model group enforcement column count = %d, want 1", count)
 	}
 }
 
