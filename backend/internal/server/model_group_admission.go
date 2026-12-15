@@ -58,8 +58,28 @@ func gatewayModelGroupForUser(tx *gorm.DB, key APIKey) (*GatewayModelGroup, erro
 	}
 	tenantID := strings.TrimSpace(key.TenantExternalID)
 	principalID := strings.TrimSpace(key.PrincipalExternalID)
-	if tenantID == "" || principalID == "" {
+	if principalID == "" {
 		return nil, ErrAPIKeyDisabled
+	}
+	if tenantID == "" {
+		if key.OwnerUserID == "" {
+			return nil, ErrAPIKeyDisabled
+		}
+		var trusted int64
+		err := tx.Model(&GatewayManagedUser{}).
+			Where("external_principal_id = ? AND admin_user_id = ?", principalID, key.OwnerUserID).
+			Where(`NOT EXISTS (SELECT 1 FROM gateway_principals p
+				LEFT JOIN gateway_tenants t ON t.id = p.tenant_id
+				WHERE p.external_principal_id = ? AND (t.id IS NULL OR t.model_group_enforcement_enabled = ?
+				OR t.deleted_at IS NOT NULL OR t.status <> ? OR p.deleted_at IS NOT NULL OR p.status <> ?))`,
+				principalID, true, StatusActive, StatusActive).Count(&trusted).Error
+		if err != nil {
+			return nil, err
+		}
+		if trusted != 1 {
+			return nil, ErrAPIKeyDisabled
+		}
+		return nil, nil
 	}
 	var tenant GatewayTenant
 	if err := tx.First(&tenant, "external_tenant_id = ? AND status = ? AND deleted_at IS NULL", tenantID, StatusActive).Error; err != nil {
