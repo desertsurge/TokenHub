@@ -3,6 +3,8 @@ export type { SemanticRoutingPolicy, SemanticRoutingCandidate } from "./semantic
 import { Activity } from "lucide-react";
 import type { ResourceAction } from "./resource-action";
 import type { UserQuotaSnapshot } from "./quota-types";
+import type { ModelPricingPeriod } from "./model-pricing-period-types";
+export type { ModelPricingPeriod } from "./model-pricing-period-types";
 
 export type Summary = {
   request_count: number;
@@ -19,6 +21,9 @@ export type Summary = {
   route_count?: number;
   active_route_count?: number;
   user_count?: number;
+  model_count?: number;
+  active_model_count?: number;
+  playground_model_count?: number;
 };
 
 export const DEFAULT_PROJECT_ID = "prj_default";
@@ -677,6 +682,7 @@ export type ProviderCatalogEntry = {
 };
 
 export type ProviderModel = {
+  call_supported?: boolean;
   id: string;
   provider_id: string;
   upstream_model: string;
@@ -737,18 +743,8 @@ export type ProviderResource = {
   updated_at?: string;
 };
 
-export type ModelPricingPeriod = {
-  name?: string;
-  timezone?: string;
-  start_time?: string;
-  end_time?: string;
-  effective_from?: string;
-  effective_until?: string;
-  input_price_usd_per_1m?: number;
-  output_price_usd_per_1m?: number;
-};
-
 export type Model = {
+  pricing_available?: boolean;
   id: string;
   name: string;
   category?: string;
@@ -1367,6 +1363,7 @@ export type FieldConfig = {
   key: string;
   label: string;
   type?: FieldType;
+  step?: number | "any";
   options?: string[];
   optionsFromData?: (data: AppData, currentUser?: AdminUser | null, values?: Record<string, string>) => Array<{ value: string; label: string }>;
   placeholder?: string;
@@ -1374,6 +1371,7 @@ export type FieldConfig = {
   required?: boolean;
   help?: string;
   readOnlyOnEdit?: boolean;
+  searchable?: boolean;
   multiSelectOnEdit?: boolean;
   createOnly?: boolean;
   emptyOptionsText?: string;
@@ -1427,6 +1425,9 @@ export type UserImportResult = {
 
 export type AppData = {
   summary: Summary;
+  summaryStatus?: { state: "ready" | "preparing" | "stale" | "error"; updated_at?: string; processed?: number };
+  breakdownStatus?: "ready" | "preparing" | "error";
+  projectQuotaEvents?: Record<string, { count: number; latest: string }>;
   projects: Project[];
   keys: APIKey[];
   providers: Provider[];

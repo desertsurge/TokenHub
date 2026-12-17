@@ -231,14 +231,18 @@ func verifyOIDCSignature(alg string, key oidcJSONWebKey, signingInput, signature
 			return err
 		}
 		y, err := decodeOIDCInt(key.Y)
-		if err != nil || !curve.IsOnCurve(x, y) || len(signature) != size*2 {
+		if err != nil || len(signature) != size*2 {
+			return fmt.Errorf("OIDC EC signing key is invalid")
+		}
+		publicKey := &ecdsa.PublicKey{Curve: curve, X: x, Y: y}
+		if _, err := publicKey.ECDH(); err != nil {
 			return fmt.Errorf("OIDC EC signing key is invalid")
 		}
 		hash, _, err := oidcHash(alg, signingInput)
 		if err != nil {
 			return err
 		}
-		return verifyECDSA(&ecdsa.PublicKey{Curve: curve, X: x, Y: y}, hash, signature[:size], signature[size:])
+		return verifyECDSA(publicKey, hash, signature[:size], signature[size:])
 	case "EdDSA":
 		if key.Kty != "OKP" || key.Crv != "Ed25519" {
 			return fmt.Errorf("OIDC signing key type does not match algorithm")

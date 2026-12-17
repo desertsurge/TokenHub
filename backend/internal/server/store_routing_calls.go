@@ -83,6 +83,12 @@ func (s *GormStore) ListModels() []Model {
 }
 
 func (s *GormStore) UpdateModel(name string, patch Model) (Model, error) {
+	if err := validateAudioPriceMetadata(patch.Metadata); err != nil {
+		return Model{}, err
+	}
+	if err := validateRetrievalPriceMetadata(patch.Metadata); err != nil {
+		return Model{}, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -92,6 +98,7 @@ func (s *GormStore) UpdateModel(name string, patch Model) (Model, error) {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&model, "name = ?", name).Error; err != nil {
 			return notFound(err, "model_not_found", "Model not found")
 		}
+		previous := model
 		originalID := model.ID
 		originalName := model.Name
 		renamed := patch.Name != "" && patch.Name != name
@@ -123,9 +130,12 @@ func (s *GormStore) UpdateModel(name string, patch Model) (Model, error) {
 		if patch.SupportedParameters != nil {
 			model.SupportedParameters = patch.SupportedParameters
 		}
-		model.Metadata = preserveSemanticRoutingMetadata(model.Metadata, modelPricingMetadata(model.Metadata, patch))
+		model.Metadata = preserveSemanticRoutingMetadata(model.Metadata, preserveModelPricingSourceMetadata(model.Metadata, modelPricingMetadata(model.Metadata, patch)))
 		if patch.Status != "" {
 			model.Status = patch.Status
+		}
+		if err := validateUpdatedModelPricingSource(tx, previous, &model); err != nil {
+			return err
 		}
 		if renamed {
 			if err := tx.Delete(&Model{}, "id = ?", originalID).Error; err != nil {
@@ -605,14 +615,7 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 			}
 			liveKeyExists = false
 		}
-		providerTokens := meteredTokens(usage)
-		actualTokens := usage.RateLimitTokens
-		if actualTokens <= 0 {
-			actualTokens = providerTokens
-		}
-		if call.StreamOutputCommitted && providerTokens == 0 && actualTokens < call.ReservedTokens {
-			actualTokens = call.ReservedTokens
-		}
+		actualTokens := quotaActualTokens(call, usage)
 		quotaUsage := usage
 		quotaUsage.TotalTokens = actualTokens
 		if !call.RedisBillingAdmitted {
@@ -625,27 +628,27 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 				return err
 			}
 		}
-		// Admission counted this request on the buckets derived from
-		// call.StartedAt, the database clock reading StartCall took. Deriving
-		// them from the completion clock instead would post the tokens and cost
-		// to a different period whenever the two disagree across a day or month
-		// boundary — the request would be counted in one period and charged to
-		// another, leaving the first under-enforced. The response job rollback
-		// already settles against its own admission reading for the same reason.
+		// Use the durable admission buckets so a timezone change or a completion
+		// across midnight cannot move tokens and cost away from the request count.
+		// Legacy admissions without a snapshot retain their original UTC buckets.
 		admittedAt := call.StartedAt
 		if admittedAt.IsZero() {
 			admittedAt = now
 		}
-		dayCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.Key.ID, "day", dayBucket(admittedAt), call.Key.TenantExternalID)
+		periods, err := admittedQuotaPeriods(tx, call.RequestID, admittedAt)
 		if err != nil {
 			return err
 		}
-		monthCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.Key.ID, "month", monthBucket(admittedAt), call.Key.TenantExternalID)
+		dayCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.Key.ID, "day", periods.Day, call.Key.TenantExternalID)
 		if err != nil {
 			return err
 		}
-		addUsage(&dayCounter.QuotaCounter, usage)
-		addUsage(&monthCounter.QuotaCounter, usage)
+		monthCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.Key.ID, "month", periods.Month, call.Key.TenantExternalID)
+		if err != nil {
+			return err
+		}
+		addUsage(&dayCounter.QuotaCounter, apiKeyPeriodUsage(call, usage))
+		addUsage(&monthCounter.QuotaCounter, apiKeyPeriodUsage(call, usage))
 		if err := tx.Save(&dayCounter).Error; err != nil {
 			return err
 		}
@@ -656,8 +659,8 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 			scope  string
 			bucket string
 		}{
-			{scope: "day", bucket: dayBucket(admittedAt)},
-			{scope: "month", bucket: monthBucket(admittedAt)},
+			{scope: "day", bucket: periods.Day},
+			{scope: "month", bucket: periods.Month},
 		} {
 			if err := s.addAttributedQuotaUsage(tx, call.Key.ID, period.scope, period.bucket, call.Key.TenantExternalID, attributedUserID, quotaUsage); err != nil {
 				return err
@@ -669,11 +672,11 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 			}
 		}
 		if call.UserQuotaEnabled {
-			userDayCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.UserQuotaID, "day", dayBucket(admittedAt), call.Key.TenantExternalID, attributedUserID)
+			userDayCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.UserQuotaID, "day", periods.Day, call.Key.TenantExternalID, attributedUserID)
 			if err != nil {
 				return err
 			}
-			userMonthCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.UserQuotaID, "month", monthBucket(admittedAt), call.Key.TenantExternalID, attributedUserID)
+			userMonthCounter, err := s.quotaBucketForUpdateWithTenant(tx, call.UserQuotaID, "month", periods.Month, call.Key.TenantExternalID, attributedUserID)
 			if err != nil {
 				return err
 			}
@@ -692,7 +695,7 @@ func (s *GormStore) finishCallTransaction(tx *gorm.DB, call CallContext, route R
 			}
 		}
 	}
-	if usage.TotalTokens > 0 || usage.CostUSD > 0 {
+	if usage.TotalTokens > 0 || usage.CostUSD > 0 || usage.ProviderCostUSD > 0 || usage.RetrievalEvidence != nil || audioDurationEvidence(usage) != nil || textUsageMeasured(usage) || usage.DocumentCount > 0 || hasTranscriptionTokenUsage(call, usage) {
 		costCenter := ""
 		if call.CostCenterSnapshot != nil {
 			costCenter = *call.CostCenterSnapshot
@@ -1004,19 +1007,38 @@ func (s *GormStore) loadModelNames() ([]string, error) {
 	return names, nil
 }
 
-func (s *GormStore) RecordRequestPayload(requestID string, requestBody string, requestTruncated bool, responseBody string, responseTruncated bool) {
+func (s *GormStore) RecordRequestPayload(requestID string, record RequestPayloadRecord) {
 	if requestID == "" {
 		return
 	}
-	_ = s.db.Create(&RequestPayloadLog{
-		ID:                NewID("pay"),
-		RequestID:         requestID,
-		RequestBody:       requestBody,
-		ResponseBody:      responseBody,
-		RequestTruncated:  requestTruncated,
-		ResponseTruncated: responseTruncated,
-		CreatedAt:         time.Now().UTC(),
-	}).Error
+	requestBody := record.RequestPreview
+	responseBody := record.ResponsePreview
+	requestChunked := record.RequestTruncated && len(record.RequestBody) > len(requestBody)
+	responseChunked := record.ResponseTruncated && len(record.ResponseBody) > len(responseBody)
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if requestChunked {
+			if err := storePayloadChunkRefs(tx, requestID, "request", record.RequestBody); err != nil {
+				return err
+			}
+		}
+		if responseChunked {
+			if err := storePayloadChunkRefs(tx, requestID, "response", record.ResponseBody); err != nil {
+				return err
+			}
+		}
+		return tx.Create(&RequestPayloadLog{
+			ID:                NewID("pay"),
+			RequestID:         requestID,
+			RequestBody:       requestBody,
+			ResponseBody:      responseBody,
+			RequestTruncated:  record.RequestTruncated,
+			ResponseTruncated: record.ResponseTruncated,
+			RequestChunked:    requestChunked,
+			ResponseChunked:   responseChunked,
+			CreatedAt:         time.Now().UTC(),
+		}).Error
+	})
+	_ = err
 }
 
 func (s *GormStore) rollbackImageJobAdmission(tx *gorm.DB, job ImageJob) error {
@@ -1028,6 +1050,10 @@ func (s *GormStore) rollbackImageJobAdmission(tx *gorm.DB, job ImageJob) error {
 		return err
 	}
 	admittedAt := *job.AdmittedAt
+	periods, err := admittedQuotaPeriods(tx, job.RequestID, admittedAt)
+	if err != nil {
+		return err
+	}
 	if job.RedisBillingAdmitted {
 		s.rollbackRedisBilling("image job", imageJobAdmissionCall(job))
 	} else if job.MinuteRequestHeld {
@@ -1073,9 +1099,9 @@ func (s *GormStore) rollbackImageJobAdmission(tx *gorm.DB, job ImageJob) error {
 	}
 
 	for _, period := range []string{"day", "month"} {
-		bucketName := dayBucket(admittedAt)
+		bucketName := periods.Day
 		if period == "month" {
-			bucketName = monthBucket(admittedAt)
+			bucketName = periods.Month
 		}
 		bucket, err := s.quotaBucketForUpdateWithTenant(tx, job.APIKeyID, period, bucketName, job.TenantExternalID)
 		if err != nil {
@@ -1237,74 +1263,6 @@ func (s *GormStore) ListImageJobsForAudit(query ImageJobAuditQuery) []ImageJob {
 		jobs[index].RevisedPrompt = s.decryptSecret(jobs[index].RevisedPromptCiphertext)
 	}
 	return jobs
-}
-
-func (s *GormStore) FailUnfinishedImageJobs(code string, message string) ([]ImageJob, error) {
-	now := time.Now().UTC()
-	var jobs []ImageJob
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		unfinished := []string{imageJobStatusQueued, imageJobStatusRunning}
-		if err := tx.Where("status IN ?", unfinished).Find(&jobs).Error; err != nil {
-			return err
-		}
-		if len(jobs) == 0 {
-			return nil
-		}
-		if err := tx.Model(&ImageJob{}).
-			Where("status IN ?", unfinished).
-			Updates(map[string]any{
-				"status":        imageJobStatusFailed,
-				"error_code":    code,
-				"error_message": message,
-				"completed_at":  now,
-			}).Error; err != nil {
-			return err
-		}
-		for _, job := range jobs {
-			if err := s.rollbackImageJobAdmission(tx, job); err != nil {
-				return err
-			}
-			if strings.TrimSpace(job.RequestID) == "" {
-				continue
-			}
-			if err := s.deleteRequestConcurrencyLeases(tx, job.RequestID); err != nil {
-				return err
-			}
-			var count int64
-			if err := tx.Model(&RequestLog{}).Where("request_id = ?", job.RequestID).Count(&count).Error; err != nil {
-				return err
-			}
-			if count == 0 {
-				if err := tx.Create(&RequestLog{
-					ID:               NewID("log"),
-					RequestID:        job.RequestID,
-					ProjectID:        job.ProjectID,
-					APIKeyID:         job.APIKeyID,
-					AttributedUserID: job.AttributedUserID,
-					ModelName:        job.Model,
-					StatusCode:       http.StatusServiceUnavailable,
-					ErrorCode:        code,
-					LatencyMS:        latencyMillis(now.Sub(job.CreatedAt)),
-					CreatedAt:        now,
-				}).Error; err != nil {
-					return err
-				}
-			}
-		}
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	for index := range jobs {
-		jobs[index].Status = imageJobStatusFailed
-		jobs[index].ErrorCode = code
-		jobs[index].ErrorMessage = message
-		jobs[index].CompletedAt = &now
-		jobs[index].Prompt = s.decryptSecret(jobs[index].PromptCiphertext)
-		jobs[index].RevisedPrompt = s.decryptSecret(jobs[index].RevisedPromptCiphertext)
-	}
-	return jobs, nil
 }
 
 func (s *GormStore) UpdateImageJob(job ImageJob, revisedPrompt string) error {

@@ -173,7 +173,7 @@ func TestDefaultUserQuotaUsesExistingAttributionAndSkipsUnattributedCalls(t *tes
 			}
 		})
 	}
-	if quotaPolicyApplies("user", "", Project{OwnerUserID: "usr_owner"}, APIKey{}) {
+	if quotaPolicyApplies("user", "", Project{OwnerUserID: "usr_owner"}, APIKey{}, "usr_owner") {
 		t.Fatal("empty user target must not become a default template")
 	}
 }

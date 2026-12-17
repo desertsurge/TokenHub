@@ -1,5 +1,6 @@
 import type { Summary, UsageBreakdownRow } from "../../../features/admin/core/types";
 import type { UsageRange, UsageReport } from "../../../features/admin/core/usage-report-types";
+import { emptyUserQuotaSnapshot } from "../../../features/admin/domain/catalog";
 import { expect } from "../harness";
 import type { MockAPI, MockResponse } from "../network";
 import { fixedTime, project, user } from "./shell";
@@ -48,6 +49,8 @@ export function usageReport(range: UsageRange, empty = false): UsageReport {
 
 type UsageHandler = (range: UsageRange) => MockResponse | Promise<MockResponse>;
 export function installUsageFixtures(api: MockAPI, handler: UsageHandler = range => ({ json: usageReport(range) })) {
+  api.respond("GET", "/api/admin/usage/quota/tenants", { data: [] });
+  api.respond("GET", "/api/admin/usage/quota", { ...emptyUserQuotaSnapshot(), user_id: user.id });
   api.respond("GET", "/api/admin/api-keys", { data: [] });
   api.respond("GET", "/api/admin/users", { data: [user] });
   for (const path of ["plugin-ui-manifest", "plugin-actions", "resources/teams", "resources/cost-centers"]) {

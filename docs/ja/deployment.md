@@ -6,6 +6,8 @@ TokenHub は、Go バックエンド、Next.js 管理コンソール、SQLite �
 
 実行用イメージは、所有者を設定済みの release bundle を一度だけコピーします。コンテナ用 bundle の `bin/node` は `/usr/local/bin/node` への絶対リンクであり、`/opt/tokenhub/releases/<version>` へインストール後もベースイメージの Node を使用します。ビルド識別子にはリンク先の Node の内容も含まれるため、アプリケーションのバージョンが同じでもランタイム更新を反映できます。フロントエンドの standalone、カタログ、プラグイン権限、管理画面からの更新は既存の配置を維持します。
 
+サブスクリプションアカウントでは、[サブスクリプションとアカウント Provider](subscription-providers.md)で Node と Claude CLI の依存関係、リモート OAuth コールバック、同一インスタンスのセッション要件を確認してください。
+
 ## データベースの選択
 
 TokenHub は 2 種類のデータベースバックエンドをサポートしています。
@@ -92,6 +94,10 @@ docker compose --env-file deploy/.env \
 すべてのレプリカで同じ `TOKENHUB_SECRET_KEY` を使用してください。`TOKENHUB_DB_MAX_OPEN_CONNS` はレプリカ単位なので、合計接続数が PostgreSQL の上限を下回るように設定します。SQLite ファイルを複数のバックエンドで共有してはいけません。
 
 `./deploy/test-multi-instance.sh` で実際の 2 インスタンス PostgreSQL E2E テストを実行できます。
+
+### Kubernetes（Helm）
+
+Kubernetes クラスターでは `deploy/helm/tokenhub` の Helm チャートを使用します。各 Pod は 1 つのコンテナで両プロセスを実行し、本番ではマネージド PostgreSQL と組み合わせ(クイックテストには組み込みサブチャートを利用可能)、デフォルトでステートレスです。実行時にインストールしたプラグインパッケージは、イメージに焼き込まない限り Pod の入れ替えで失われます。オプションの PodMonitor と ExternalSecret 対応には、対応する Operator CRD が必要です。インストール手順、ルーティング、アップグレードの動作は [Kubernetes デプロイ](kubernetes.md) を参照してください。
 
 ## ネイティブ Release + systemd
 
@@ -182,11 +188,24 @@ cp deploy/.env.example deploy/.env
 - `TOKENHUB_IMAGE_TAG`: 管理対象 TokenHub イメージのタグ。デフォルトは `latest`。
 - `TOKENHUB_PUBLIC_BASE_URL`: ユーザーに表示するバックエンド URL。
 - `TOKENHUB_OAUTH_CA_CERT_FILE`: プライベートまたは自己署名 OIDC HTTPS エンドポイント用の任意の PEM CA バンドルパス。証明書検証は有効なままで、ファイルを backend コンテナ内にマウントする必要があります。
+- `TOKENHUB_FRONTEND_BASE_PATH`: コンソールのビルド時 URL プレフィックス。Next.js に組み込まれるため、変更後はフロントエンドイメージを再ビルドしてください。
 - `TOKENHUB_API_BASE_URL`: ブラウザの管理コンソールが使用するバックエンド URL。フロントエンドサーバーが実行時に読み取ります。非推奨の `NEXT_PUBLIC_API_BASE_URL` は、1 回の互換期間に限りフォールバックとして残します。
 - `TOKENHUB_BACKEND_PORT`: バックエンドのホスト側ポート。デフォルトは `8080`。
 - `TOKENHUB_FRONTEND_PORT`: 管理コンソールのホスト側ポート。デフォルトは `3000`。
 - `TOKENHUB_BACKEND_REPLICAS`: リモート PostgreSQL Compose のバックエンドレプリカ数。デフォルトは `2`。
 - `TOKENHUB_FRONTEND_REPLICAS`: リモート PostgreSQL Compose のフロントエンドレプリカ数。デフォルトは `2`。
+
+### 同一オリジンのサブパスでのコンソール
+
+リバースプロキシは、1 つのホスト名の別々のプレフィックスでコンソールとバックエンド API を公開できます。その場合、`TOKENHUB_PUBLIC_BASE_URL`、`TOKENHUB_API_BASE_URL`、`TOKENHUB_CORS_ALLOWED_ORIGINS` を同じ構成に揃えてください:
+
+- フロントエンドイメージを `TOKENHUB_FRONTEND_BASE_PATH=/gateway/tokenhub` でビルドします。
+- フロントエンド実行時の `TOKENHUB_API_BASE_URL=/gateway/tokenhub-api` を設定します。相対値にすると、ブラウザーのリクエストは現在のオリジンに留まります。
+- バックエンドの `TOKENHUB_PUBLIC_BASE_URL=https://console.example.com/gateway/tokenhub-api` と `TOKENHUB_CORS_ALLOWED_ORIGINS=https://console.example.com` を設定します。CORS はパスを含まないオリジンと照合します。
+- ID プロバイダーに `https://console.example.com/gateway/tokenhub-api/api/admin/auth/oauth/callback` を登録します。
+- 両方のプレフィックスをそれぞれのサービスへルーティングしますが、2 つのルールは扱いが異なります。バックエンドへ転送する前に `/gateway/tokenhub-api` を取り除きます。Next.js へ転送するときは `/gateway/tokenhub` を残してください。バンドルはこのプレフィックスでビルドされているため、取り除くとコンソールのルートが `/` になり、そのプレフィックスへ戻すリダイレクトがループします。プレフィックス付きのアセットも一致しなくなります。たとえば末尾にスラッシュを付けない `proxy_pass http://frontend:3000;` なら、上流 URI は `/gateway/tokenhub/` のままです。OAuth コールバックの cookie パスは書き換えないでください。バックエンドが設定されたリダイレクト URI から導出します。
+
+この構成では、同じオリジン上の他のアプリケーションがブラウザーのセキュリティ境界を共有します。同じタブ内の同オリジンのスクリプトは同一オリジンのストレージを読み取れます。この信頼が許容できない場合は、別のホスト名で分離してください。Compose のビルド引数はローカルビルドにのみ影響するため、実行時に変数を変えてもビルド済みイメージは変わりません。`./start.sh` を使う場合は、Next.js の起動前に変数をエクスポートするか、フロントエンドの環境ファイルへ記述してください。
 
 バックエンドは `/docs` で公開ゲートウェイ API リファレンスを提供し、`/openapi.json` と `/openapi.yaml` で機械可読の OpenAPI 3.1 契約を提供します。ドキュメント内の server URL は `TOKENHUB_PUBLIC_BASE_URL` が設定されていればそれを使用し、未設定の場合は現在のリクエスト origin を使用します。リバースプロキシ配下では、`TOKENHUB_PUBLIC_BASE_URL` をブラウザから到達できるバックエンド origin と一致させてください。
 
@@ -349,6 +368,19 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 既存の Responses と画像ジョブは、変更後も元のプロジェクトと API キー ID を維持します。Responses の読み取りとキャンセル、およびプロジェクトをまたぐ画像の読み取りには元のキーが必要で、元のプロジェクトのテナント、組織、プリンシパル、メンバーシップ状態を再確認します。元のプロジェクト内の画像読み取りは既存のプロジェクト共有動作を維持します。Responses の読み取りとキャンセルは、元のプロジェクトの有効モデル、利用可能ルート、ルーティングポリシーの可視性チェックを維持します。新しいプロジェクトだけをアーカイブしても、元のプロジェクトで認可が有効なジョブを妨げません。Worker は実行前にキー自体の状態、有効期限、IP ルール、元のモデルスコープを検証します。待機中の Responses も受付時に元のプロジェクトのクォータと予算ポリシーを適用します。使用量とリクエストログは元のプロジェクトで精算し、同じキーの累積クォータはプロジェクト変更をまたいで継続します。
 
 ローカルの変更検証は SQLite のトランザクションと同時実行を対象としています。PostgreSQL は既存のテナントおよび API キーの advisory lock と行ロックを使用しますが、この変更は実際の PostgreSQL 複数レプリカ環境ではまだ受入検証されていません。本番展開前に対象環境で検証してください。
+### 統合アプリケーションコンテナのメモリ予算
+
+デフォルトの SQLite とローカル PostgreSQL Compose は、バックエンドとフロントエンドを含むアプリケーションコンテナのメモリを 4 GiB に制限します。`TOKENHUB_CONTAINER_MEMORY_LIMIT=4g` は `mem_limit` と `memswap_limit` の両方を設定し、コンテナの swap を無効にします。`GOMEMLIMIT=2GiB` は Go ランタイムに低いソフト目標を設定し、SQLite/cgo の割り当て、Next.js、コンテナに計上されるページキャッシュの余裕を残します。Go はこの目標を超える場合があり、RSS の上限ではありません。コンテナ上限に達するとアプリケーションが終了し、リクエストが中断される可能性があります。これらの制限はリソース増大の影響を抑えますが、過去の障害原因の確定や過負荷時の可用性の保証にはなりません。
+
+ホストと負荷に合わせて `deploy/.env` の両方の値を調整し、OS と他のサービス（ローカル PostgreSQL を含む）にメモリを残してください。Go の目標はコンテナ上限より低く保ちます。コンテナ上限だけを下げると、回避できる再起動が発生する場合があります。元の Compose ファイルでアプリケーションコンテナを再作成して適用します。例：
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d tokenhub-backend
+docker inspect --format 'memory={{.HostConfig.Memory}} memory_swap={{.HostConfig.MemorySwap}} oom_killed={{.State.OOMKilled}} restarts={{.RestartCount}}' tokenhub-backend
+```
+
+`./start.sh` もバックエンドに `GOMEMLIMIT=2GiB` を設定します。起動シェルで `GOMEMLIMIT=1GiB ./start.sh` のように上書きできます。Go はアプリケーションの `.env` 読み込み前にこの設定を読むため、`backend/.env` だけに書いてもランタイムは設定されません。直接起動やネイティブ構成では、エクスポートした `GOMEMLIMIT` またはサービス環境変数と、別途 OS のメモリ制限が必要です。リモート PostgreSQL のマルチインスタンス Compose と Helm は、サービスごとのリソース予算を設定してください。統合コンテナ向けのデフォルトは適用されません。
+
 ## ローカルで本番ビルドを実行する（Docker なし）
 
 `deploy/local/run-local.sh` は、Docker も root も systemd も使わずに、自分のマシンで本番ビルドからバックエンドとコンソールを実行します。これは開発用の補助手段であり、デプロイ手段ではありません。サーバーに TokenHub をインストールする場合は[ネイティブ Release + systemd](#ネイティブ-release--systemd) または [Docker Compose](#docker-compose) を使用してください。
@@ -367,7 +399,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 
 `-d` を付けるとサービスは起動元のシェルから切り離され、シェルの終了後もターミナルを閉じた後も動き続けます。ただし再起動後は自動で復帰しません。それが必要な場合は正式なインストール方法を使用してください。どちらのモードでも pid ファイルを記録するため、`status` と `stop` はフォアグラウンドのインスタンスにも有効です。`stop` はシグナルを送る前に記録された pid が本当にこのインスタンスのものかを検証するので、再利用された pid を誤って kill することはありません。また起動前に両方のポートを確保するため、既に他のサービスが応答しているポートを「起動成功」と誤認することもありません。
 
-バックエンドは cgo 経由で SQLite をリンクするため、Go（バージョンは `backend/go.mod` を参照）、Node 22 以上、npm、C コンパイラが必要です。
+バックエンドは cgo 経由で SQLite をリンクするため、Go（バージョンは `backend/go.mod` を参照）、Node 22.23.1 以上（`.nvmrc` に固定）、npm、C コンパイラが必要です。組み込みサブスクリプションアダプターも Node を使用します。Docker イメージとネイティブ Release パッケージには既に含まれ、ネイティブサービスは同梱 Node をバックエンドの PATH に追加します。バックエンド単体を実行する場合は互換性のある `node` が PATH に必要です。Magpie サービスや実行時の npm インストールは不要です。
 
 以上は Linux で検証済みです。macOS には `setsid` がないため、停止時はプロセスツリーをたどる方式にフォールバックします。この経路は実装済みですが macOS 上では未検証です。
 
@@ -412,6 +444,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 | `TOKENHUB_SQLITE_BACKUP_DIR` | `/app/data/backups` | バックアップ出力ディレクトリ |
 | `TOKENHUB_MODEL_CATALOG_FILE` | `/opt/tokenhub/current/catalog/model-catalog.yaml` | 管理対象デプロイの標準モデルカタログファイル |
 | `TOKENHUB_PROVIDER_CATALOG_FILE` | `/opt/tokenhub/current/catalog/provider-catalog.json` | 管理対象デプロイの Provider テンプレートと候補モデルのカタログファイル |
+| `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` | `https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json` | 明示的同期と毎日のバックグラウンド更新で使う公開カタログ。空にすると同梱カタログのみを使用 |
+| `TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS` | `86400` | 定期公開カタログ同期の間隔（秒）。`0` でスケジューラーを無効化 |
 | `TOKENHUB_PLUGIN_DIR` | `/app/plugins` | 起動時にスキャンされ、プラグインのライフサイクル操作後にホットリロードされる永続的なパッケージディレクトリ。複数インスタンス構成では全レプリカで同じプラグインバージョンを調整する必要があります |
 | `TOKENHUB_PLUGIN_MARKETPLACE_URL` | 空 | 管理画面がプラグイン一覧を閲覧するための HTTPS プラグイン市場インデックス URL（オンライン索引は検証まで探索専用） |
 | `TOKENHUB_SEED_DEMO` | `false` | デモデータを投入するか |
@@ -431,8 +465,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 | `TOKENHUB_UPSTREAM_NON_STREAM_TIMEOUT_SECONDS` | `120` | 非ストリーミングの上流リクエスト 1 件あたりの全体タイムアウト |
 | `TOKENHUB_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS` | `300` | ストリーミング呼び出しに全体タイムアウトはありません。この値はレスポンスヘッダーの待機時間と、その後ストリームが無音でいられる時間を制限します。1 バイト受信するたびに計測し直します |
 | `TOKENHUB_MAX_JSON_REQUEST_BYTES` | `8388608`（8 MiB） | `/v1` エンドポイントの JSON リクエストボディ上限。生のバイト数または二進接尾辞（`8m`、`8mib`、`512k`）を指定できます。512 MiB を超える値は上限に丸められます |
-| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432`（32 MiB） | マルチモーダルのチャットエンドポイント（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、playground）向けの上限。リバースプロキシの `client_max_body_size` をこの値以上に設定してください |
-| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | 同梱のマルチインスタンス nginx ロードバランサーのみが読み取ります。バックエンドのバイト形式ではなく nginx のサイズ構文（`32m`、`512k`）を使用し、`TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` 以上に設定してください |
+| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432`（32 MiB） | マルチモーダルのチャットエンドポイント（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、playground）向けの上限。`/v1/responses` は 128 MiB、またはこの値の大きい方まで読み、512 MiB を超えません。OpenAI と Azure のルートは、上流に保存済みの過去項目を除いた後もこの値を超える転送本文を拒否します。ChatGPT サブスクリプションと Codex サブスクリプションのルートは、それらの API が `store: true` を拒否するため、完全な記録をこの読み取りサイズまで転送します。フェイルオーバー先にそれ以外のプロバイダーが含まれる場合は、この値のままです。リバースプロキシの `client_max_body_size` は少なくともその読み取りサイズにしてください。同梱 nginx は `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` を上げるまで `32m` のままです |
+| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | 同梱のマルチインスタンス nginx ロードバランサーのみが読み取ります。バックエンドのバイト形式ではなく nginx のサイズ構文（`32m`、`512k`）を使用します。`/v1/responses` の読み取りサイズ以上にしてください（既定は 128 MiB、`TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` の方が大きいときはその値）。既定の `32m` は、それより大きい本文が TokenHub に届く前に拒否します |
+| `TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` | `256` | 監査スナップショットのパスがレンダリングとマスキングを行うリクエスト本文の上限（KiB）。超えた本文は `{"omitted":"payload_exceeds_audit_limit","scan_kb":256,"adjust":"TOKENHUB_AUDIT_PAYLOAD_SCAN_KB"}` として記録されます。既定値はコーディングエージェントのリクエストをカバーします（ツール定義と履歴は通常 64 KiB を超えます）。より大きなマルチモーダル本文はさらに引き上げてください。上限は 4096 です。  この機能を含むリリースを導入した後、前のリリースへロールバックするには、スキーマバージョン 21 を認識するそのリリースのブリッジリリースが必要です。バイナリを直接戻すと `unknown_applied_version (version 21)` で起動が拒否され、管理ロールバックの事前チェックはデータベース状態を incompatible と報告します。|
+| `TOKENHUB_AUDIT_PAYLOAD_MAX_KB` | `64` | リクエスト/レスポンスのスナップショット列にインラインで保持するプレビューサイズ（KiB）。プレビューを超えるスナップショットは内容アドレス方式のチャンクとして一度だけ保存され、詳細を開いたときに再構築されます。行サイズだけが制約され、再生機能は失われません。`TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` より大きい値はその値に丸められます |
 | `TOKENHUB_IN_FLIGHT_LEASE_TTL_SECONDS` | `300` | クラスター全体の同時実行リースの期限と更新間隔の基準 |
 | `TOKENHUB_CLUSTER_LOCK_TTL_SECONDS` | `180` | クラスター調整ロックの期限と更新間隔の基準 |
 | `TOKENHUB_BILLING_REDIS_URL` | 空 | 高同時実行の課金 admission 用の任意 Redis URL。設定すると、分単位 RPM/TPM 予約と API Key/ユーザー同時実行リースを Redis が処理し、データベースは永続的な課金台帳として残ります |
@@ -510,6 +546,26 @@ SQLite は、プロジェクト、Key、Provider、ルート、ユーザー、�
 - 保持ポリシーに従って古いバックアップを削除します。
 - Provider 認証情報と Admin Token はシークレット管理または保護された環境変数で扱います。
 
+### SQLite の遅延とメモリ圧迫の診断
+
+WAL モードのファイル型 SQLite は、書き込み用の主接続 1 本、設定・認証/セッション検証・ルーティング読み取り用の query-only 接続 2 本、分析用の独立した query-only 接続 1 本を使用します。主接続の DSN が `cache=shared` を指定していても、ファイル型 WAL の読み取りプールは SQLite のプライベートキャッシュを使用し、共有キャッシュのテーブルロックを回避します。利用量集計が重要な読み取り用プールを占有せず、WAL 書き込みと並行して読み取れます。これは接続数を制限したプールであり、1 秒未満の応答を保証するものではありません。ログインセッションの作成、クォータ/会計、監査の永続化には引き続き永続的な書き込みが必要で、すべてのプールが同じディスクを共有します。プライベートなメモリ内 SQLite は唯一の主接続を分析と共有し、名前付き共有メモリデータベースは独立した分析プールを維持します。`vfs=memdb` では、`file:local?vfs=memdb` はプライベート、`file:/shared?vfs=memdb` は名前付き共有データベースとなり、どちらも WAL を使用しません。PostgreSQL は既存のプール設定を使用します。
+
+管理者向けデータベース状態応答は、`primary`、`read`、`analytics` の `pools` 統計として `max_open_connections`、`open_connections`、`in_use`、`idle`、`wait_count`、累積 `wait_duration_ms` を返します。`sqlite_files` はファイルのメタデータから `database_bytes`、`wal_bytes`、`shm_bytes` を返し、チェックポイントを実行しません。database ping の失敗ログは `pool=<name>` で対象プールを示します。
+
+日次利用量と UTC 時系列は、履歴レコード全体を Go に読み込まず、インデックスを使った対象期間の SQL 集計を行います。内訳の各ディメンションは同じデータベーススナップショットを共有し、リクエストの記録中も合計の整合性を保ちます。利用量リクエストの 10 秒の期限には、メタデータ読み込みとデータベースクエリが含まれます。オンラインバックフィル完了後、概要サマリーと期間指定のない内訳は通常、過去の投影を読み取ります。独立した `/api/admin/usage/summary` は従来の全履歴 SQL 集計を維持し、期間レポートと時系列は期間限定の SQL クエリを維持します。SQLite の数値安全フォールバックも元の履歴を読み取ります。すべての負荷で 1 秒未満の応答を保証するものではありません。投影、キャッシュ、更新の詳細は[管理概要とアラート履歴](development/admin-overview.md)を参照してください。追加型のスキーママイグレーションで利用量の複合インデックスを作成します。既存の大きなデータベースでは、インデックス作成時に既存行を読み取るため、アップグレード後の初回起動に向けて移行時間を設け、十分なディスク空き容量と I/O 処理能力を確保してください。
+
+ホストが応答する場合は、再起動前にタイムスタンプを記録し、同じ時間帯の情報を比較します。
+
+- `docker stats --no-stream tokenhub-backend`、上記の項目を限定した `docker inspect`、ホストの利用可能メモリ、ディスク使用率と遅延を記録します。Linux では `vmstat 1 10` と `iostat -xz 1 10` で CPU 負荷、ページング、I/O wait を区別できます。Docker の OOM フラグだけでなく、カーネルの OOM イベントと cgroup `memory.events` も確認します。高い RSS や 502 だけでは OOM kill を証明できません。
+- `/livez` と `/readyz`（または互換の `/healthz`）を比較します。liveness が応答して readiness が失敗する場合、データベースやスキーマの準備状態に問題がある可能性があります。database ping の診断ログを保存します。`in_use` と `idle` はプールの状態、`wait_count` と `wait_duration` はプールが開かれてからの累積値です。一定期間の増分を比較してください。`wait_duration` は単一リクエストの遅延ではなく、ping のタイムアウトだけでは接続待ちとストレージの遅さを区別できません。
+- 保護された Prometheus メトリクスを既に有効にしている場合、`go_memstats_heap_alloc_bytes`、`process_resident_memory_bytes`、コンテナメモリを比較します。SQLite/cgo、フロントエンド、ファイルキャッシュは Go ヒープとは独立して増加します。リクエスト同時実行数、サイズ、利用量クエリの期間、データベース/WAL サイズ、ディスク空き容量も記録します。障害報告に資格情報やペイロード本文を含めないでください。
+
+保存するリクエストとレスポンスの監査スナップショットは、切り詰めマーカーを含めて各 8 KiB に制限し、UTF-8 境界とマスキングを維持します。特に大きい、または複雑なペイロードは、全体のシリアライズ/マスキング用コピーを作成する前に省略し、省略マーカーと切り詰めフラグを残します。Trace のペイロード取得も同じ制限済みスナップショットを使用します。これはリクエストごとの監査負荷を減らしますが、既存の大きなスナップショットを削除せず、データベース全体のサイズも制限しません。ゲートウェイ設定でリクエストペイロードの保持期間を設定し、データベースの増大を別途監視してください。
+
+WAL の保守前には SQLite のバックアップ API または TokenHub のバックアップ機能を使用します。稼働中の `.db` ファイルだけのコピーでは、WAL にコミット済みのデータを失う可能性があります。長時間の読み取りや継続的な負荷でチェックポイントが完了しない場合があります。大きな WAL は診断材料であり、破損や単一原因の証明ではありません。`-wal` と `-shm` ファイルを手動で削除してはいけません。
+
+保守時間を設け、リクエストを排出し、データベースを開く全プロセスを停止してから、永続ボリュームにアクセスできる SQLite CLI を使用します。対象データベースで `PRAGMA wal_checkpoint(TRUNCATE);` を実行し、busy/log/checkpointed の結果を確認します。busy は未完了を示すため、繰り返し強制せず、残る接続を調査してください。`VACUUM` は保持期間による削除後の、任意のオフライン領域回収です。データベースを書き直すため、排他的アクセスと十分な一時ディスク空き容量（最大でデータベースサイズの約 2 倍）が必要です。高負荷中の通常の対処として使わないでください。終了後にアプリケーションを再起動し、readiness と短い期間の利用量クエリを確認します。
+
 ## カタログファイル
 
 公開される管理対象イメージとネイティブアーカイブには、対応するバージョンの `data/model-catalog.yaml` と `data/provider-catalog.json` が含まれます。これらは Release の残りのファイルとともに `/opt/tokenhub/current/catalog/` で有効化されるため、バックエンドプログラムと両方のカタログが常に同じバージョンになります。バックエンドの起動時は同梱されたローカル Provider カタログだけを読み込み、ネットワークに依存しません。管理者が Provider カタログを明示的に更新すると、`https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json` から完全な `PublicProviderConf` カタログを取得します。レスポンスの取得に失敗した場合や内容が不完全な場合は、設定済みのローカル `provider-catalog.json` へフォールバックします。
@@ -524,7 +580,7 @@ SQLite は、プロジェクト、Key、Provider、ルート、ユーザー、�
 
 設定済みカタログファイルを更新した後は、バックエンドを再起動するか、**システム設定 → 基本設定** で **モデル参照カタログを同期** を実行します。どちらも参照メタデータを同期し、カスタム外部モデルを保持しますが、モデルは公開しません。
 
-`data/model-catalog.yaml` は追跡対象カタログの参照メタデータを提供します。ルートの許可リストではなく、モデルを公開するものでもありません。`data/provider-catalog.json` は Provider テンプレートと、Provider 設定時に選択できる上流モデルを提供します。選択項目の取り込みでは永続化された Provider モデルインベントリだけが作成されます。外部モデルと統一された顧客向け価格は Model Directory で個別に作成し、Routing Policies で取り込み済みの Provider モデルへマッピングします。`GET /v1/models` は有効かつ 1 つ以上の有効なルートを持つ外部モデルだけを返し、API Key のモデル許可リストが設定されている場合はさらに絞り込みます。`TOKENHUB_PLUGIN_DIR` は、バックエンド起動時にスキャンされる永続的なプラグインパッケージディレクトリを指します。Docker Compose デプロイではこのディレクトリは `tokenhub-plugins` volume で保持されるため、パッケージ状態はイメージ更新後も残ります。 コンテナのエントリーポイントは `TOKENHUB_PLUGIN_DIR` がルートディレクトリ以外の絶対パスであることを検証し、root 権限を落とす前にディレクトリを作成して実行ユーザー `node` に所有権を設定します。新しいボリュームでも同様です。`TOKENHUB_PLUGIN_MARKETPLACE_URL` は、管理画面でプラグイン一覧を閲覧するための HTTPS JSON インデックスを指せます。オンライン索引は分離署名と失効フィードを検証するまで探索専用で、オフラインミラーはインストール元として利用できます。起動時の読み込みと更新時のフォールバックにカスタム Provider カタログを使うには、同じ `providers` 構造を持つローカル JSON ファイルを `TOKENHUB_PROVIDER_CATALOG_FILE` に指定します。
+`data/model-catalog.yaml` は追跡対象カタログの参照メタデータを提供します。ルートの許可リストではなく、モデルを公開するものでもありません。`data/provider-catalog.json` は Provider テンプレートと、Provider 設定時に選択できる上流モデルを提供します。選択項目の取り込みでは永続化された Provider モデルインベントリだけが作成されます。外部モデルと統一された顧客向け価格は Model Directory で個別に作成し、Routing Policies で取り込み済みの Provider モデルへマッピングします。`GET /v1/models` は有効かつ 1 つ以上の有効なルートを持つ外部モデルだけを返し、API Key のモデル許可リストが設定されている場合はさらに絞り込みます。`TOKENHUB_PLUGIN_DIR` は、バックエンド起動時にスキャンされる永続的なプラグインパッケージディレクトリを指します。Docker Compose デプロイではこのディレクトリは `tokenhub-plugins` volume で保持されるため、パッケージ状態はイメージ更新後も残ります。 コンテナのエントリーポイントは `TOKENHUB_PLUGIN_DIR` がルートディレクトリ以外の絶対パスであることを検証し、root 権限を落とす前にディレクトリを作成して実行ユーザー `node` に所有権を設定します。新しいボリュームでも同様です。`TOKENHUB_PLUGIN_MARKETPLACE_URL` は、管理画面でプラグイン一覧を閲覧するための HTTPS JSON インデックスを指せます。オンライン索引は分離署名と失効フィードを検証するまで探索専用で、オフラインミラーはインストール元として利用できます。起動時の読み込みと更新時のフォールバックにカスタム Provider カタログを使うには、同じ `providers` 構造を持つローカル JSON ファイルを `TOKENHUB_PROVIDER_CATALOG_FILE` に指定します。 管理画面の「プロバイダーカタログを同期」と毎日のスケジューラーは、`TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` 経由で公開カタログを更新します。取得したスナップショットはローカルに保存され、24 時間のウィンドウ内でカタログ読み取りに再利用されるため、カタログの読み取りに上流の到達可能性は不要です。完全オフラインのデプロイでは `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` を空にし、同梱カタログのみを使用できます。
 
 ### Kronk への接続
 
@@ -553,4 +609,5 @@ Liveness には `/livez`、Readiness には `/readyz` を使用します。デ�
 | `TOKENHUB_SEMANTIC_ROUTING_PROJECTS` | 空 | テキスト送信を許可する正確なプロジェクト ID のカンマ区切り。空ならすべて拒否。 |
 | `TOKENHUB_TYPESAFE_API_KEY` | 空 | サーバー専用の TypeSafe 認証情報。 |
 | `TOKENHUB_TYPESAFE_MODEL` | `jev-1.13.0` | 具体的な評価モデルのバージョン。 |
+| `TOKENHUB_TYPESAFE_BASE_URL` | `https://api.typesafe.ai/v1` | 判定 API のルート。評価器は `<base>/systemone` を呼び出します。デプロイが公開ホストへ到達できない場合は、内部の System One 互換分類サービスを指定できます。 |
 | `TOKENHUB_SEMANTIC_ROUTING_TIMEOUT_MS` | `1000` | カタログ検索と評価のタイムアウト、1〜10000 ms。 |

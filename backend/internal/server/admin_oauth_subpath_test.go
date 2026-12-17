@@ -119,6 +119,7 @@ func TestOAuthSubpathCallbackAndBrowserBinding(t *testing.T) {
 }
 
 func TestOAuthSubpathPreservesEscapingAndOriginValidation(t *testing.T) {
+	t.Setenv("TOKENHUB_REQUIRE_HTTPS", "true")
 	got, err := publicOAuthCallbackURL("https://PUBLIC.example:443/encoded%20prefix/")
 	if err != nil || got != "https://public.example/encoded%20prefix/api/admin/auth/oauth/callback" {
 		t.Fatalf("escaped public callback = %q, err=%v", got, err)

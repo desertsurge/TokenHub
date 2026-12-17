@@ -6,6 +6,8 @@ TokenHub 面向私有化部署，由 Go 后端、Next.js 管理后台和 SQLite 
 
 运行镜像仅复制一次已设置最终归属的 release bundle。容器 bundle 的 `bin/node` 使用指向 `/usr/local/bin/node` 的绝对链接，安装到 `/opt/tokenhub/releases/<version>` 后继续复用基础镜像的 Node。构建标识包含链接目标的 Node 内容，因此运行时升级也能在应用版本不变时激活新 bundle。前端 standalone、目录数据、插件权限和面板升级继续使用现有布局。
 
+使用订阅账户时，先参阅[订阅与账户 Provider](subscription-providers.md)，了解 Node 与 Claude CLI 依赖、远程 OAuth 回调和同实例会话要求。
+
 ## 数据库选择
 
 TokenHub 支持两种数据库后端：
@@ -92,6 +94,10 @@ docker compose --env-file deploy/.env \
 所有实例必须使用相同的 `TOKENHUB_SECRET_KEY`。`TOKENHUB_DB_MAX_OPEN_CONNS` 是单实例连接数，需要确保所有实例的连接池总和低于 PostgreSQL 限制。不得让多个后端实例共享 SQLite 文件。
 
 使用 `./deploy/test-multi-instance.sh` 运行真实的双实例 PostgreSQL E2E 测试。
+
+### Kubernetes（Helm）
+
+Kubernetes 集群使用 `deploy/helm/tokenhub` 提供的 Helm chart。每个 Pod 在单个容器中同时运行两个进程,生产环境搭配托管 PostgreSQL 服务(快速测试可启用内置子 chart),并且默认无状态:运行时安装的插件包在 Pod 替换后即被清除,除非打进镜像。可选的 PodMonitor 和 ExternalSecret 支持需要集群安装对应的 Operator CRD。安装步骤、路由和升级行为参见 [Kubernetes 部署](kubernetes.md)。
 
 ## 原生 Release + systemd
 
@@ -182,11 +188,24 @@ cp deploy/.env.example deploy/.env
 - `TOKENHUB_IMAGE_TAG`：托管 TokenHub 镜像标签，默认 `latest`。
 - `TOKENHUB_PUBLIC_BASE_URL`：展示给用户的后端访问地址。
 - `TOKENHUB_OAUTH_CA_CERT_FILE`：可选的 PEM CA 证书链路径，用于 backend 容器访问私有或自签 OIDC HTTPS 端点。证书校验保持开启；文件必须先挂载到容器内。
+- `TOKENHUB_FRONTEND_BASE_PATH`：前端控制台的构建期 URL 前缀。该值会编译进 Next.js，修改后须重新构建前端镜像。
 - `TOKENHUB_API_BASE_URL`：浏览器管理后台访问后端的地址，由前端服务在运行时读取。旧变量 `NEXT_PUBLIC_API_BASE_URL` 保留一个兼容周期，作为回退配置。
 - `TOKENHUB_BACKEND_PORT`：后端宿主机端口，默认 `8080`。
 - `TOKENHUB_FRONTEND_PORT`：管理后台宿主机端口，默认 `3000`。
 - `TOKENHUB_BACKEND_REPLICAS`：远端 PostgreSQL Compose 的后端副本数，默认 `2`。
 - `TOKENHUB_FRONTEND_REPLICAS`：远端 PostgreSQL Compose 的前端副本数，默认 `2`。
+
+### 共享源下的控制台子路径
+
+反向代理可以把控制台和后端 API 放在同一主机名的不同前缀下。此时 `TOKENHUB_PUBLIC_BASE_URL`、`TOKENHUB_API_BASE_URL` 和 `TOKENHUB_CORS_ALLOWED_ORIGINS` 必须与该布局保持一致：
+
+- 构建前端镜像时设置 `TOKENHUB_FRONTEND_BASE_PATH=/gateway/tokenhub`。
+- 为前端运行时设置 `TOKENHUB_API_BASE_URL=/gateway/tokenhub-api`。使用相对值可让浏览器请求留在当前源。
+- 为后端设置 `TOKENHUB_PUBLIC_BASE_URL=https://console.example.com/gateway/tokenhub-api`，并设置 `TOKENHUB_CORS_ALLOWED_ORIGINS=https://console.example.com`。CORS 匹配的是不含路径的源。
+- 在身份提供商中注册 `https://console.example.com/gateway/tokenhub-api/api/admin/auth/oauth/callback`。
+- 将两个前缀分别路由到对应服务，但两条规则的处理方式不同。转发到后端前要剥离 `/gateway/tokenhub-api`。转发到 Next.js 时必须保留 `/gateway/tokenhub` 前缀，因为前端包是按该前缀构建的：剥离后控制台根路径会变成 `/`，它重定向回该前缀，形成循环；带前缀的静态资源也会对不上。例如使用 `proxy_pass http://frontend:3000;`（末尾不加斜杠）可让上游 URI 保留 `/gateway/tokenhub/`。不要重写 OAuth 回调的 cookie 路径，后端会根据配置的回调地址推导该路径。
+
+此布局意味着同一源上的其他应用共享浏览器安全边界：同一标签页中的同源应用脚本可以读取同源存储。如无法接受该信任关系，请使用独立主机名隔离。Compose 构建参数仅对本地构建生效，运行时的变量修改不会影响预构建镜像。使用 `./start.sh` 时，请在 Next.js 启动前导出该变量，或写入前端环境文件。
 
 后端会在 `/docs` 提供公开网关 API 参考，并在 `/openapi.json` 和 `/openapi.yaml` 提供机器可读的 OpenAPI 3.1 合约。文档中的 server URL 优先来自 `TOKENHUB_PUBLIC_BASE_URL`，未配置时使用当前请求 origin。服务位于反向代理后方时，请让 `TOKENHUB_PUBLIC_BASE_URL` 与浏览器可访问的后端 origin 保持一致。
 
@@ -349,6 +368,19 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 已有 Responses 和图片任务在改绑后保留原项目及 API Key 身份。Responses 的读取与取消、图片任务的跨项目读取必须使用原 Key，并重新校验原项目的租户、组织、人员和成员关系状态。图片任务在原项目内继续沿用已有的项目共享读取行为。Responses 的读取与取消继续遵守原项目的有效模型、可用路由和路由策略可见性校验。仅归档新项目不会阻断原项目授权仍有效的任务。Worker 在执行前校验 Key 自身状态、过期时间、IP 规则和原模型范围；队列中的 Responses 在准入时继续使用原项目的额度与预算策略。用量和请求日志仍按原项目结算，同一 Key 的累计额度跨项目持续生效。
 
 本地改绑验证覆盖 SQLite 事务和并发。PostgreSQL 复用现有租户及 API Key advisory lock，并配合行锁；本次尚未在真实 PostgreSQL 多副本部署中验收，生产上线前仍需在目标环境验证。
+### 合并应用容器的内存预算
+
+默认 SQLite 和本地 PostgreSQL Compose 将前后端合并应用容器的内存上限设为 4 GiB。`TOKENHUB_CONTAINER_MEMORY_LIMIT=4g` 同时设置 `mem_limit` 和 `memswap_limit`，禁止容器使用 swap。`GOMEMLIMIT=2GiB` 为 Go 运行时设置较低的软目标，为 SQLite/cgo 分配、Next.js 以及计入容器的文件页缓存留出空间。Go 可以超过该软目标，它不是 RSS 上限；达到容器硬上限时，应用可能被终止并中断请求。这些限制用于控制资源增长的影响范围，不能据此确认此前故障的根因，也不保证过载时仍然可用。
+
+根据主机和工作负载在 `deploy/.env` 中同时调整这两个值，为操作系统和其他服务（包括本地 PostgreSQL）预留内存。Go 目标应低于容器上限；仅降低容器上限可能导致本可避免的重启。使用原 Compose 文件重建应用容器以应用设置，例如：
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d tokenhub-backend
+docker inspect --format 'memory={{.HostConfig.Memory}} memory_swap={{.HostConfig.MemorySwap}} oom_killed={{.State.OOMKilled}} restarts={{.RestartCount}}' tokenhub-backend
+```
+
+`./start.sh` 也默认给后端设置 `GOMEMLIMIT=2GiB`，可在启动 shell 中覆盖，例如 `GOMEMLIMIT=1GiB ./start.sh`。Go 在应用加载 `.env` 之前读取该值，因此仅写入 `backend/.env` 不会配置运行时。直接启动或原生部署需要导出的 `GOMEMLIMIT` 或服务环境变量，并单独配置操作系统内存限制。远端 PostgreSQL 多实例 Compose 和 Helm 部署需要各自的服务资源预算，不适用这里的合并容器默认值。
+
 ## 本地运行生产构建（不使用 Docker）
 
 `deploy/local/run-local.sh` 以完全不依赖 Docker、不需要 root、不需要 systemd 的方式，在自己的机器上用生产构建运行后端和控制台。它是开发辅助手段，不是部署方式：要把 TokenHub 装到服务器上，请使用[原生 Release + systemd](#原生-release--systemd) 或 [Docker Compose](#docker-compose)。
@@ -367,7 +399,7 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 
 加 `-d` 后服务会脱离启动它的 shell，在该 shell 退出、终端关闭后继续运行；但重启机器不会自动拉起，需要这种能力请使用正式的安装方式。两种模式都会写 pid 文件，因此 `status` 和 `stop` 对前台实例同样有效。`stop` 在发信号前会校验记录的 pid 仍属于本实例，因此不会误杀被系统复用了该号码的其它进程；启动前还会先占用两个端口，端口被占用时直接报错，不会把别的服务的响应误判成启动成功。
 
-需要 Go（版本见 `backend/go.mod`）、Node 22 或更高、npm 和 C 编译器，因为后端通过 cgo 链接 SQLite。
+需要 Go（版本见 `backend/go.mod`）、Node 22.23.1 或更高（版本固定在 `.nvmrc`）、npm 和 C 编译器，因为后端通过 cgo 链接 SQLite。内置订阅适配器也使用 Node；Docker 镜像和原生 Release 安装包已包含该运行时，原生服务会将随包 Node 加入后端进程的 PATH。单独运行后端二进制时，PATH 中需要有兼容的 `node`；无需启动 Magpie 服务或在运行时安装 npm 包。
 
 以上在 Linux 上验证过。macOS 没有 `setsid`，脚本会退化为遍历进程树来停止服务；该路径已实现但未在 macOS 上实测。
 
@@ -412,6 +444,8 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 | `TOKENHUB_SQLITE_BACKUP_DIR` | `/app/data/backups` | 备份目录 |
 | `TOKENHUB_MODEL_CATALOG_FILE` | `/opt/tokenhub/current/catalog/model-catalog.yaml` | 托管部署中的标准模型目录文件 |
 | `TOKENHUB_PROVIDER_CATALOG_FILE` | `/opt/tokenhub/current/catalog/provider-catalog.json` | 托管部署中的 Provider 模板与候选模型目录文件 |
+| `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` | `https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json` | 显式同步与每日后台刷新使用的公共目录；留空则只使用内置目录 |
+| `TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS` | `86400` | 定时公共目录同步的间隔秒数；`0` 表示禁用定时器 |
 | `TOKENHUB_PLUGIN_DIR` | `/app/plugins` | 持久化插件包目录，后端启动时扫描，并在插件生命周期操作后热加载；多实例部署必须协调所有副本使用相同插件版本 |
 | `TOKENHUB_PLUGIN_MARKETPLACE_URL` | 空 | HTTPS 插件市场索引 URL，供管理后台浏览插件列表；在线索引在完成验证前仅用于发现 |
 | `TOKENHUB_SEED_DEMO` | `false` | 是否写入演示数据 |
@@ -431,8 +465,10 @@ docker compose --env-file deploy/.env -f deploy/docker-compose.yml down -v
 | `TOKENHUB_UPSTREAM_NON_STREAM_TIMEOUT_SECONDS` | `120` | 单个非流式上游请求的整体超时 |
 | `TOKENHUB_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS` | `300` | 流式请求没有整体超时；该值限制等待响应头的时长，以及流开始后允许的静默时长。每收到一个字节即重新计时 |
 | `TOKENHUB_MAX_JSON_REQUEST_BYTES` | `8388608`（8 MiB） | `/v1` 接口的 JSON 请求体上限。可填原始字节数或二进制单位（`8m`、`8mib`、`512k`）。超过 512 MiB 会被截断到上限 |
-| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432`（32 MiB） | 多模态对话接口（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、playground）的更高请求体上限。请将反向代理的 `client_max_body_size` 至少设置为该值 |
-| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | 仅内置的多实例 nginx 负载均衡器读取该值。它使用 nginx 尺寸语法（`32m`、`512k`），不是后端的字节格式，且应不小于 `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` |
+| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432`（32 MiB） | 多模态对话接口（`/v1/chat/completions`、`/v1/responses`、`/v1/messages`、playground）的更高请求体上限。`/v1/responses` 会先读到 128 MiB，或该值（取较大者），并且不超过 512 MiB。OpenAI 和 Azure 路由在去掉上游已保存的历史项之后，转发正文仍超过该值时会被拒绝。ChatGPT 订阅和 Codex 订阅路由会把完整记录转发到这个读取上限，因为这些 API 拒绝 `store: true`。故障切换里只要还有其他类型的 Provider，就仍使用该值。请把反向代理的 `client_max_body_size` 至少设成这个读取大小。内置 nginx 在提高 `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` 之前保持 `32m` |
+| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | 仅内置的多实例 nginx 负载均衡器读取该值。它使用 nginx 尺寸语法（`32m`、`512k`），不是后端的字节格式。请把它至少设成 `/v1/responses` 的读取大小（默认 128 MiB，或 `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` 更大时取该值）。默认的 `32m` 会在更大的正文到达 TokenHub 之前拒绝它 |
+| `TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` | `256` | 审计快照路径愿意渲染并脱敏的请求体上限（KiB）。超过的请求体会被记成 `{"omitted":"payload_exceeds_audit_limit","scan_kb":256,"adjust":"TOKENHUB_AUDIT_PAYLOAD_SCAN_KB"}`。默认值已覆盖编码类 agent 请求——其工具声明与历史通常超过 64 KiB。更大的多模态请求体可继续调高，硬上限为 4096。 安装了包含该功能的版本之后，回退到上一版本需要先发布一个认识 schema 版本 21 的桥接版本：直接回退二进制会以 `unknown_applied_version (version 21)` 拒绝启动，托管回滚的预检也会把数据库状态报告为 incompatible。|
+| `TOKENHUB_AUDIT_PAYLOAD_MAX_KB` | `64` | 请求/响应快照内联列的预览大小（KiB）。超过预览的快照会以内容寻址分块去重的方式存储一次，打开请求详情时再拼装完整内容，因此这个上限只约束行宽，不会丢回放能力。大于 `TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` 的值会被折回该值 |
 | `TOKENHUB_IN_FLIGHT_LEASE_TTL_SECONDS` | `300` | 集群并发租约的过期时间及续租周期基准 |
 | `TOKENHUB_CLUSTER_LOCK_TTL_SECONDS` | `180` | 集群协调锁的过期时间及续租周期基准 |
 | `TOKENHUB_BILLING_REDIS_URL` | 空 | 可选 Redis URL，用于高并发计费准入。设置后，Redis 处理每分钟 RPM/TPM 预留以及 API Key/用户并发租约；数据库仍是持久计费账本 |
@@ -510,6 +546,26 @@ SQLite 是项目、Key、Provider、路由、用户、请求日志、用量、�
 - 按保留策略清理旧备份。
 - 将 Provider 凭证和 Admin Token 放在密钥管理系统或受保护的环境变量中。
 
+### 排查 SQLite 延迟与内存压力
+
+WAL 模式的文件型 SQLite 使用一个主连接处理写入、两个只读连接处理设置、认证/会话校验和路由读取，以及一个独立只读分析连接。即使主连接 DSN 指定 `cache=shared`，文件型 WAL 读取池仍使用 SQLite 私有缓存，避免共享缓存的表锁。用量聚合不会占用关键读取连接池，读取可与 WAL 写入并行。这些是有界连接池，不保证响应必定低于一秒：登录会话创建、配额/记账及审计持久化仍需持久写入，所有连接池也共享同一磁盘。私有内存型 SQLite 的分析查询复用唯一的主连接；命名共享内存数据库保留独立的分析连接池。使用 `vfs=memdb` 时，`file:local?vfs=memdb` 为私有数据库，`file:/shared?vfs=memdb` 为命名共享数据库；两者均不使用 WAL。PostgreSQL 保持原有连接池配置行为。
+
+管理员数据库状态响应提供 `primary`、`read`、`analytics` 的 `pools` 统计，包括 `max_open_connections`、`open_connections`、`in_use`、`idle`、`wait_count` 和累计 `wait_duration_ms`。`sqlite_files` 通过文件元数据报告 `database_bytes`、`wal_bytes`、`shm_bytes`，不会触发检查点。database ping 失败日志通过 `pool=<name>` 标识对应连接池。
+
+每日用量和 UTC 时间序列在 SQL 中按带索引的时间窗口聚合，不再将历史用量记录全部加载到 Go。明细分组的各个维度共享同一数据库快照，因此持续写入请求时，各维度总量也保持一致。用量请求的 10 秒截止时间覆盖元数据加载和数据库查询。在线回填完成后，总览汇总与未指定日期范围的明细分组通常读取历史投影。独立的 `/api/admin/usage/summary` 仍使用原有全历史 SQL 聚合，日期范围报表和时间序列仍执行限定范围的 SQL 查询；SQLite 数值安全回退也会读取原始历史。这些路径不保证所有负载下都能在一秒内返回；投影、缓存及升级细节见[管理总览与历史告警](development/admin-overview.md)。增量数据库迁移会安装用量复合索引。对于已有大型数据库，升级后的首次启动应安排迁移窗口，预留足够磁盘空间和 I/O 能力，因为创建索引需要读取已有记录。
+
+若主机仍可响应，在重启前记录时间戳，并对照同一时间窗口：
+
+- 收集 `docker stats --no-stream tokenhub-backend`、上文限定字段的 `docker inspect` 结果、主机可用内存和磁盘利用率/延迟。Linux 上可用 `vmstat 1 10` 和 `iostat -xz 1 10` 区分 CPU 负载、换页和 I/O wait。除 Docker OOM 标志外，也检查内核 OOM 事件和 cgroup `memory.events`；仅凭高 RSS 或 502 不能认定发生 OOM kill。
+- 对比 `/livez` 与 `/readyz`（或兼容的 `/healthz`）。存活接口正常而就绪失败，可能是数据库或数据库演进就绪状态异常。保留 database ping 诊断：`in_use`、`idle` 描述连接池状态，`wait_count`、`wait_duration` 是该池打开以来的累计值。应比较固定时间间隔的增量；`wait_duration` 不是单次请求延迟，仅凭 ping 超时也不能区分连接排队与存储缓慢。
+- 若已启用受保护的 Prometheus 指标，对照 `go_memstats_heap_alloc_bytes`、`process_resident_memory_bytes` 和容器内存。SQLite/cgo、前端和文件缓存可独立于 Go 堆增长。同步记录请求并发、请求大小、用量查询时间窗口、数据库/WAL 大小及剩余磁盘空间。故障报告中不要包含凭据和负载正文。
+
+存储的请求、响应审计快照各限制为 8 KiB，包含截断标记，并保留 UTF-8 边界及脱敏处理。特别大或复杂的负载在完整序列化/脱敏复制前省略，保留省略标记和截断标志。Trace 负载采集也使用同样有界的快照。这会减少单请求审计开销，但不会删除已有的大快照，也不限制数据库总体积。请在网关设置中配置请求负载保留期，并单独监控数据库增长。
+
+维护 WAL 前，使用 SQLite 备份 API 或 TokenHub 备份功能生成备份；只复制正在运行的 `.db` 文件可能丢失已经提交到 WAL 的数据。长时间读取或持续流量可能阻止检查点完成。较大的 WAL 是诊断线索，不等于数据库损坏或已确认唯一根因。不要手动删除 `-wal`、`-shm` 文件。
+
+安排维护窗口，排空请求，停止所有打开该数据库的进程，再使用能访问持久卷的 SQLite CLI 操作。对数据库执行 `PRAGMA wal_checkpoint(TRUNCATE);`，检查返回的 busy/log/checkpointed 值；busy 表示检查点未完成，应排查剩余连接，而非反复强制操作。`VACUUM` 是保留期清理后可选的离线空间回收操作：它会重写数据库，需要独占访问以及较大的临时空闲磁盘空间（可能达到数据库大小的两倍），不应作为线上高负载的常规补救措施。完成后重启应用，检查就绪状态并执行小范围用量查询。
+
 ## 目录文件
 
 发布的托管镜像和原生安装包都包含对应版本的 `data/model-catalog.yaml` 与 `data/provider-catalog.json`。它们会随其余 Release 一起激活到 `/opt/tokenhub/current/catalog/`，确保后端程序和两类目录来自同一版本。后端启动时只读取随版本提供的本地 Provider 目录，不依赖网络。管理员显式刷新 Provider 目录时，系统会从 `https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json` 拉取完整的 `PublicProviderConf` 目录；若响应失败或内容不完整，则回退到配置的本地 `provider-catalog.json`。
@@ -524,7 +580,7 @@ SQLite 是项目、Key、Provider、路由、用户、请求日志、用量、�
 
 更新当前配置的目录文件后，可以重启后端，也可以在「系统设置 → 基础设置」中点击「同步模型参考目录」。两种方式都会同步参考元数据、保留自定义对外模型，但不会发布任何模型。
 
-`data/model-catalog.yaml` 提供跟踪目录的参考元数据，它不是路由准入清单，也不会发布模型。`data/provider-catalog.json` 提供 Provider 模板，以及在 Provider 配置中可选择的上游模型。引入选中项只会创建持久化的 Provider 模型库存；对外模型及其统一对客价格需要在模型目录中单独创建，再到路由策略映射到已引入的 Provider 模型。`GET /v1/models` 只返回启用且至少存在一条启用路由的对外模型；配置 API Key 模型白名单时还会进一步过滤。`TOKENHUB_PLUGIN_DIR` 指向后端启动时扫描的持久化插件包目录。Docker Compose 部署中该目录由 `tokenhub-plugins` volume 承载，所以插件包状态会在镜像升级后保留。 容器入口脚本会校验 `TOKENHUB_PLUGIN_DIR` 为非根目录的绝对路径，并在降低 root 权限前创建目录、将其所有者设为运行时的 `node` 用户，首次使用新卷时也会执行。`TOKENHUB_PLUGIN_MARKETPLACE_URL` 可以指向一个 HTTPS JSON 索引，用于在管理后台浏览插件列表；在线索引在完成分离签名和吊销源验证前仅用于发现，离线镜像可作为安装来源。如需为启动加载和刷新回退使用自定义 Provider 目录，将 `TOKENHUB_PROVIDER_CATALOG_FILE` 指向具有相同 `providers` 结构的本地 JSON 文件。
+`data/model-catalog.yaml` 提供跟踪目录的参考元数据，它不是路由准入清单，也不会发布模型。`data/provider-catalog.json` 提供 Provider 模板，以及在 Provider 配置中可选择的上游模型。引入选中项只会创建持久化的 Provider 模型库存；对外模型及其统一对客价格需要在模型目录中单独创建，再到路由策略映射到已引入的 Provider 模型。`GET /v1/models` 只返回启用且至少存在一条启用路由的对外模型；配置 API Key 模型白名单时还会进一步过滤。`TOKENHUB_PLUGIN_DIR` 指向后端启动时扫描的持久化插件包目录。Docker Compose 部署中该目录由 `tokenhub-plugins` volume 承载，所以插件包状态会在镜像升级后保留。 容器入口脚本会校验 `TOKENHUB_PLUGIN_DIR` 为非根目录的绝对路径，并在降低 root 权限前创建目录、将其所有者设为运行时的 `node` 用户，首次使用新卷时也会执行。`TOKENHUB_PLUGIN_MARKETPLACE_URL` 可以指向一个 HTTPS JSON 索引，用于在管理后台浏览插件列表；在线索引在完成分离签名和吊销源验证前仅用于发现，离线镜像可作为安装来源。如需为启动加载和刷新回退使用自定义 Provider 目录，将 `TOKENHUB_PROVIDER_CATALOG_FILE` 指向具有相同 `providers` 结构的本地 JSON 文件。 管理后台的“同步供应商目录”操作与每日定时任务通过 `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` 刷新公共目录；拉取到的快照会存储在本地，并在 24 小时窗口内供目录读取复用，因此目录读取不要求上游可达。纯离线部署可把 `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` 置为空，仅使用内置目录。
 
 ### 连接 Kronk
 
@@ -553,4 +609,5 @@ Kronk 默认监听明文 HTTP。远程部署时应使用可信私网或 TLS 反�
 | `TOKENHUB_SEMANTIC_ROUTING_PROJECTS` | 空 | 允许外发用户文本的精确项目 ID，以逗号分隔；空名单全部拒绝。 |
 | `TOKENHUB_TYPESAFE_API_KEY` | 空 | 仅供服务端使用的 TypeSafe 凭据。 |
 | `TOKENHUB_TYPESAFE_MODEL` | `jev-1.13.0` | 明确的评估模型版本。 |
+| `TOKENHUB_TYPESAFE_BASE_URL` | `https://api.typesafe.ai/v1` | 决策 API 根地址；评估器请求 `<base>/systemone`。当部署无法访问公网时，可指向内网的 System One 兼容分类服务。 |
 | `TOKENHUB_SEMANTIC_ROUTING_TIMEOUT_MS` | `1000` | 目录查询与评估超时，范围为 1–10000 ms。 |

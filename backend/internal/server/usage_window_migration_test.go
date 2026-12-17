@@ -14,7 +14,7 @@ func TestUsageWindowIndexesUpgradeExistingLedger(t *testing.T) {
 	for _, statement := range []string{
 		"DROP INDEX idx_usage_records_api_key_created",
 		"DROP INDEX idx_usage_records_attributed_user_created",
-		"DELETE FROM schema_migrations WHERE version = 9",
+		"DELETE FROM schema_migrations WHERE name = 'add-usage-scope-window-indexes'",
 	} {
 		if err := store.db.Exec(statement).Error; err != nil {
 			t.Fatal(err)

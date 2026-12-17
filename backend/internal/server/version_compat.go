@@ -19,15 +19,14 @@ type CompatibilityManifest struct {
 }
 
 // CurrentCompatibilityManifest is this release's declaration. This release
-// requires every registered expansion through the tenant-scoped Gateway
-// principal email projection, existing user links, and OAuth nonce schema.
-// Startup upgrades older databases before requests are admitted; the runtime
-// does not silently skip these schema changes.
+// requires both the deployed enterprise migrations and upstream expansions.
+// Upstream-only versions 7..21 map to enterprise versions 19..33. Startup
+// applies the complete registry before admitting requests.
 func CurrentCompatibilityManifest() CompatibilityManifest {
 	return CompatibilityManifest{
-		TargetVersion: 18,
-		MinCompatible: 18,
-		MaxCompatible: 18,
+		TargetVersion: 33,
+		MinCompatible: 33,
+		MaxCompatible: 33,
 	}
 }
 

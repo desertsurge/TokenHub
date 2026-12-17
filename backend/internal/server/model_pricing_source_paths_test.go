@@ -68,7 +68,12 @@ func TestModelPricingSourceBackgroundAdmissionUsesFrozenPolicy(t *testing.T) {
 	}
 	expires := time.Now().Add(time.Minute)
 	job := ResponseJob{ID: "pricing-job", ProjectID: project.ID, APIKeyID: key.ID, Model: model.Name, Status: responseJobStatusRunning, Phase: responseJobPhaseClaimed, LeaseOwner: "pricing-worker", LeaseEpoch: 1, LeaseExpiresAt: &expires}
-	if err := store.db.Create(&job).Error; err != nil {
+	payload, err := json.Marshal(responseJobEnvelope{Request: json.RawMessage(`{"model":"` + model.Name + `","input":"price reference"}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job, err = store.CreateResponseJob(job, payload)
+	if err != nil {
 		t.Fatal(err)
 	}
 	call, retained, err := store.AdmitResponseJob(context.Background(), job.ID, job.LeaseOwner, job.LeaseEpoch, key, model.Name, 0)

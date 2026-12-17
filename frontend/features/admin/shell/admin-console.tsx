@@ -5,8 +5,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { type LoadedData, loadPlanForView, mergeLoadedData } from "../core/data-loading";
 import { allNavGroupTitles, canAccessView, defaultViewForRole, rememberRecentView, standaloneViewMeta } from "../core/navigation";
 import { clearOAuthAuthorizationResponse, clearOAuthLoginResult, clearPendingOAuthLogin, clearProviderAccountOAuthResultFromLocation, clearSavedSession, consumePasswordResetToken, forwardOAuthAuthorizationResponse, hasPendingProviderAccountOAuthResult, isOAuthAuthorizationResponse, isProviderAccountOAuthAuthorizationResponse, readOAuthLoginResult, readPendingOAuthLogin, readProviderAccountOAuthResultFromLocation, readSavedSession, savePendingProviderAccountOAuthResult, saveSession } from "../core/session";
-import { notificationChannelDefaultType, notificationChannelTypes, type AdapterDescriptor, type AdminResource, type AdminUIContribution, type AdminUser, type AlertDelivery, type AlertEvent, type APIKey, type AppData, type ApprovalRequest, type AuditEvent, authExpiredEventName, type BillingConnector, type BillingRecord, type BillingSyncRun, type ConfirmState, type GatewayChainPlan, languageStorageKey, type LoginIdentityProvider, type ModalState, type Model, type ModelRoute, type ModelRoutePolicy, type PluginActionDescriptor, type PluginBackgroundJobDescriptor, type PluginBackgroundJobRunRecord, type PluginDescriptor, type PluginMarketplacePlugin, type Project, type Provider, type ProviderCatalogEntry, type ProviderModel, type ProviderMonitoringSnapshot, type ProviderResource, type ReconciliationRule, type ReconciliationRun, type ReportExportHistoryItem, type RequestLog, type ResourceAction, type ResourceConfig, type SettingsTabKey, type SQLiteBackup, type ToolbarAction, type UsageBreakdown, type UsageDaily, type UsagePoint, type ViewKey, viewRoutes } from "../core/types";
-import { emptyData, emptySummary, filterByModelCategory, filterRows } from "../domain/catalog";
+import { notificationChannelDefaultType, notificationChannelTypes, type AdminResource, type AdminUser, type APIKey, type AppData, authExpiredEventName, type ConfirmState, languageStorageKey, type LoginIdentityProvider, type ModalState, type Model, type ModelRoute, type ModelRoutePolicy, type Project, type Provider, type ReportExportHistoryItem, type ResourceAction, type ResourceConfig, type SettingsTabKey, type ToolbarAction, type ViewKey, viewRoutes } from "../core/types";
+import { emptyData, emptyUsageBreakdown, filterByModelCategory, filterRows } from "../domain/catalog";
 import { filterAPIKeys } from "../domain/api-key-filter";
 import { auditRequestPagePath } from "../domain/audit-request-page";
 import { modelRouteDefaults, rowTitle } from "../domain/entities";
@@ -14,15 +14,17 @@ import { apiKeyUsageIDFromPath, uniqueUIID, viewFromPath } from "../domain/forma
 import { pluginDetailPath, pluginDetailRouteFromPath, type PluginDetailSection } from "../domain/plugin-detail-route";
 import { type PluginManagerTabKey } from "../domain/plugin-management";
 import { reportDatasetLabel } from "../domain/labels";
-import { exchangeOAuthLoginCode, resolvePendingOAuthLoginResult } from "../domain/oauth-login";
+import { exchangeOAuthLoginCode, resolvePendingOAuthLoginResult, safeOAuthLoginErrorCode } from "../domain/oauth-login";
 import { pluginShellPresentation } from "../domain/plugin-theme";
 import { normalizePluginThemeOverrides, type PluginThemeOverrides, readPluginThemeOverrides, savePluginThemeOverrides } from "../domain/plugin-theme-overrides";
 import { resolveSIMSelection, type SIMSelectionResult } from "../domain/sim-selection";
 import { resourceCreateTarget } from "../domain/resource-create-target";
 import { simRegistryFromPlugins } from "../domain/sim-registry";
-import { type AppLanguage, bulkDeleteConfirmMessage, deleteConfirmMessage, importUsersDoneMessage, importUsersSkippedMessage, isIssuedAPIKey, readSavedLanguage, setActiveLanguage, tx } from "../i18n/runtime";
+import { type AppLanguage, bulkDeleteConfirmMessage, deleteConfirmMessage, formatTranslationTemplate, importUsersDoneMessage, importUsersSkippedMessage, isIssuedAPIKey, readSavedLanguage, setActiveLanguage, tx } from "../i18n/runtime";
 import { createKeyWithCapture } from "../resources/generic-config";
 import { downloadReport } from "../resources/governance-config";
+import { fetchProviderCatalog } from "../resources/provider-catalog";
+import { applyViewPayload } from "../resources/view-payloads";
 import { adminFetch, adminMutate, importUsersFromCSVContent, isAuthExpiredError, loadRequestLabel, notificationChannelDefaults, permissionPartialLoadMessage, readAdminError, readLoadError, restoreDefaultModelCatalog } from "../resources/payloads";
 import { projectMemberConfig, projectMemberInitialValues } from "../resources/project-key-config";
 import { resourceConfigFor } from "../resources/settings-config";
@@ -40,6 +42,7 @@ import { GatewayView } from "../views/gateway-view";
 import { ModelDirectoryView } from "../views/model-directory";
 import { RouteStrategyView } from "../views/model-catalog";
 import { modelRoutePolicyPayload } from "../views/model-routing-policy";
+import { AlertEventsView } from "../views/alert-events";
 import { OverviewView } from "../views/overview";
 import { PlaygroundPage } from "../views/playground";
 import { PluginPageView } from "../views/admin-ui-plugin-pages";
@@ -73,10 +76,16 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
     Object.fromEntries(allNavGroupTitles.map((title) => [title, true])),
   );
   const [activeView, setActiveView] = useState<ViewKey>(routeView);
+  const loadRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => { loadRequest.current?.abort(); }, [adminToken, baseURL, activeView]);
+  const monitoringRequest = useRef<AbortController | null>(null);
+  useEffect(() => () => { monitoringRequest.current?.abort(); }, [adminToken, baseURL, activeView]);
   const [activePluginPageKey, setActivePluginPageKey] = useState(() => pluginPageKeyFromLocation());
   const [pluginManagerTab, setPluginManagerTab] = useState<PluginManagerTabKey>("installed");
   const [data, setData] = useState<AppData>(emptyData());
   const [error, setError] = useState("");
+  const [loginError, setLoginError] = useState("");
+  const [routingPolicyError, setRoutingPolicyError] = useState("");
   const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
   const [query, setQuery] = useState("");
@@ -85,6 +94,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
   const [settingsTab, setSettingsTab] = useState<SettingsTabKey>("settings");
   const [securityPolicyTab, setSecurityPolicyTab] = useState<"access" | "content">("access");
   const [modal, setModal] = useState<ModalState<any> | null>(null);
+  const [modalSaveError, setModalSaveError] = useState<{ source: typeof modal; message: string } | null>(null);
   const [projectWorkspace, setProjectWorkspace] = useState<{ mode: ProjectWorkspaceMode; projectID?: string } | null>(null);
   const [providerCreateOpen, setProviderCreateOpen] = useState(false);
   const [providerEditItem, setProviderEditItem] = useState<Provider | null>(null);
@@ -95,7 +105,6 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
   const [confirmRestoreModels, setConfirmRestoreModels] = useState(false);
   const [issuedKey, setIssuedKey] = useState("");
   const [pendingAction, setPendingAction] = useState<{ action: ResourceAction<any>; item: any } | null>(null);
-  const loadRef = useRef<(view?: ViewKey) => Promise<void>>(async () => undefined);
   const [reportHistory, setReportHistory] = useState<ReportExportHistoryItem[]>([]);
   const [resetToken, setResetToken] = useState("");
   const [simSelectionPreference, setSIMSelectionPreference] = useState<unknown>(null);
@@ -206,21 +215,21 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
       ) {
         clearOAuthAuthorizationResponse();
         clearPendingOAuthLogin();
-        setError(tx("OAuth 登录失败"));
+        setLoginError(tx("OAuth 登录失败"));
         setBootstrapped(true);
         return;
       }
       if (oauthCallback.status === "unexpected") {
         clearOAuthLoginResult();
         clearPendingOAuthLogin();
-        setError(tx("OAuth 登录失败"));
+        setLoginError(tx("OAuth 登录失败"));
         setBootstrapped(true);
         return;
       }
       if (oauthCallback.status === "ready" && oauthCallback.result.error) {
         clearOAuthLoginResult();
         clearPendingOAuthLogin();
-        setError(tx("OAuth 登录失败"));
+        setLoginError(formatTranslationTemplate(tx("OAuth 登录失败（{code}），请重试或联系管理员。"), { code: safeOAuthLoginErrorCode(oauthCallback.result.error) }));
         setBootstrapped(true);
         return;
       }
@@ -243,9 +252,10 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
           setAdminToken(payload.token);
           setCurrentUser(payload.user);
           saveSession({ baseURL: sessionBaseURL, token: payload.token, user: payload.user, expiresAt: payload.expires_at });
+          setLoginError("");
           setError("");
         } catch (err) {
-          if (!cancelled) setError(err instanceof Error ? err.message : tx("OAuth 登录失败"));
+          if (!cancelled) setLoginError(err instanceof Error ? err.message : tx("OAuth 登录失败"));
         } finally {
           clearOAuthLoginResult();
           clearPendingOAuthLogin();
@@ -328,14 +338,6 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
   }, [bootstrapped, adminToken, currentUser, activeView]);
 
   useEffect(() => {
-    if (!bootstrapped || !adminToken || !currentUser || activeView !== "usage") return;
-    const timer = window.setInterval(() => {
-      void loadRef.current("usage");
-    }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [activeView, adminToken, bootstrapped, currentUser]);
-
-  useEffect(() => {
     if (activeView === "notification-channels" && !notificationChannelTypes.includes(modelCategoryFilter)) {
       setModelCategoryFilter(notificationChannelDefaultType);
     }
@@ -407,19 +409,54 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
     return () => window.removeEventListener("tokenhub-issued-key", onIssuedKey);
   }, []);
 
+  const reloadProviderCatalog = () => fetchProviderCatalog(api).then((catalog) => {
+    setData((current) => ({ ...current, providerCatalog: catalog }));
+  });
+
   async function load(view: ViewKey = activeView, options: { quotaTenantID?: string } = {}) {
     if (!adminToken || !currentUser) return;
     if (!canAccessView(currentUser, view)) return;
+    loadRequest.current?.abort();
+    const controller = new AbortController();
+    loadRequest.current = controller;
     setLoading(true);
     setError("");
     try {
       const plan = loadPlanForView(currentUser, view);
       const requests: Array<{ name: string; request: Promise<Response>; optional?: boolean }> = [];
       const queue = (enabled: boolean, name: string, path: string) => {
-        if (enabled) requests.push({ name, request: adminFetch(api, path) });
+        if (enabled) requests.push({ name, request: adminFetch(api, path, { signal: controller.signal }) });
       };
 
+      function loadIndependent(enabled: boolean, name: string, path: string) {
+        if (!enabled) return;
+        void (async () => {
+          try {
+            const response = await adminFetch(api, path, { signal: controller.signal });
+            if (response.status === 503 && name === "breakdown") {
+              const payload = await response.clone().json().catch(() => null);
+              if (payload?.error?.code === "overview_preparing") {
+                if (!controller.signal.aborted) setData((current) => ({ ...current, breakdown: emptyUsageBreakdown(), breakdownStatus: "preparing" }));
+                return;
+              }
+            }
+            if (!response.ok) throw new Error(await readLoadError(response, name));
+            const loaded: LoadedData = {};
+            await applyViewPayload(loaded, name, response);
+            if (!controller.signal.aborted) setData((current) => mergeLoadedData(current, loaded));
+          } catch (reason) {
+            if (controller.signal.aborted || isAuthExpiredError(reason)) return;
+            if (name === "breakdown") setData((current) => ({ ...current, breakdown: emptyUsageBreakdown(), breakdownStatus: "error" }));
+            if (name === "timeseries") setData((current) => ({ ...current, timeseries: [] }));
+            setError(reason instanceof Error ? reason.message : tx("连接失败"));
+          }
+        })();
+      }
+      if (plan.projectQuotaEvents) setData((current) => ({ ...current, projectQuotaEvents: {} }));
+
       queue(plan.overview, "overview", "/api/admin/overview");
+      queue(plan.models, "models", "/api/admin/models");
+      loadIndependent(plan.projectQuotaEvents, "project-quota-events", "/api/admin/project-quota-events");
       queue(plan.providers, "providers", "/api/admin/providers");
       queue(plan.providerResources, "provider-resources", "/api/admin/provider-resources");
       queue(plan.providerModels, "provider-models", "/api/admin/provider-models");
@@ -432,12 +469,29 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
       queue(plan.approvals, "approvals", "/api/admin/approvals");
       queue(plan.sqliteBackups, "sqlite-backups", "/api/admin/sqlite/backups");
       queue(plan.dailyUsage, "daily-usage", "/api/admin/usage/daily");
-      queue(plan.breakdown, "breakdown", "/api/admin/usage/breakdown");
-      queue(plan.timeseries, "timeseries", "/api/admin/usage/timeseries");
+      loadIndependent(plan.breakdown, "breakdown", "/api/admin/usage/breakdown");
+      loadIndependent(plan.timeseries, "timeseries", "/api/admin/usage/timeseries");
       queue(plan.users, "users", "/api/admin/users");
       queue(plan.providerCatalog, "provider-catalog", "/api/admin/provider-catalog");
       queue(plan.providerAdapters, "provider-adapters", "/api/admin/provider-adapters");
-      queue(plan.providerMonitoring, "provider-monitoring", "/api/admin/providers/monitoring");
+      monitoringRequest.current?.abort();
+      if (plan.providerMonitoring) {
+        const controller = new AbortController();
+        monitoringRequest.current = controller;
+        setData((current) => ({ ...current, providerMonitoring: [] }));
+        void (async () => {
+          try {
+            const response = await adminFetch(api, "/api/admin/providers/monitoring", { signal: controller.signal });
+            if (!response.ok) throw new Error(await readLoadError(response, "provider-monitoring"));
+            const monitoring: LoadedData = {};
+            await applyViewPayload(monitoring, "provider-monitoring", response);
+            if (!controller.signal.aborted) setData((current) => mergeLoadedData(current, monitoring));
+          } catch (err) {
+            if (controller.signal.aborted || isAuthExpiredError(err)) return;
+            setError(err instanceof Error ? err.message : tx("连接失败"));
+          }
+        })();
+      }
       queue(plan.plugins, "plugins", "/api/admin/plugins");
       queue(plan.pluginMarketplace, "plugin-marketplace", "/api/admin/plugin-marketplace");
       queue(plan.pluginChain, "plugin-chain", "/api/admin/plugin-chain");
@@ -450,158 +504,54 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
 			queue(plan.reconciliationRules, "reconciliation-rules", "/api/admin/billing/reconciliation-rules");
 			queue(plan.reconciliationRuns, "reconciliation-runs", "/api/admin/billing/reconciliations");
       for (const kind of plan.resources) {
-        requests.push({ name: `resource:${kind}`, request: adminFetch(api, `/api/admin/resources/${kind}`), optional: true });
+        requests.push({ name: `resource:${kind}`, request: adminFetch(api, `/api/admin/resources/${kind}`, { signal: controller.signal }), optional: true });
       }
 
-      const [responses, userQuota] = await Promise.all([
-        Promise.all(requests.map((item) => item.request)),
+      const [responses, userQuotaResult] = await Promise.all([
+        Promise.allSettled(requests.map((item) => item.request)),
         plan.userQuota
-          ? loadUserQuotaSnapshot(api, options.quotaTenantID ?? data.userQuota.tenant_id)
+          ? Promise.allSettled([loadUserQuotaSnapshot(api, options.quotaTenantID ?? data.userQuota.tenant_id)]).then(([result]) => result)
           : Promise.resolve(undefined),
       ]);
+      if (controller.signal.aborted) return;
       const skippedResources: string[] = [];
-      for (let index = 0; index < responses.length; index += 1) {
-        const resp = responses[index];
-        if (!resp.ok) {
-          if (resp.status === 403 && requests[index].optional) {
-            skippedResources.push(loadRequestLabel(requests[index].name));
-            continue;
-          }
-          throw new Error(await readLoadError(resp, requests[index].name));
-        }
-      }
-
       const loaded: LoadedData = {};
-      if (userQuota) loaded.userQuota = userQuota;
+      const failures: string[] = [];
+      if (userQuotaResult?.status === "fulfilled") loaded.userQuota = userQuotaResult.value;
+      else if (userQuotaResult?.status === "rejected" && !isAuthExpiredError(userQuotaResult.reason)) failures.push(userQuotaResult.reason instanceof Error ? userQuotaResult.reason.message : tx("连接失败"));
       for (let index = 0; index < responses.length; index += 1) {
-        const name = requests[index].name;
-        const resp = responses[index];
-        if (!resp.ok) continue;
-        if (name === "overview") {
-          const overview = await resp.json();
-          loaded.summary = overview.summary ?? emptySummary();
-          loaded.projects = overview.projects ?? [];
-          loaded.providers = overview.providers ?? [];
-          loaded.providerResources = overview.provider_resources ?? [];
-          loaded.models = overview.models ?? [];
-          loaded.alerts = overview.alerts ?? [];
-        } else if (name === "providers") {
-          const payload = (await resp.json()) as { data: Provider[] };
-          loaded.providers = payload.data ?? [];
-        } else if (name === "provider-resources") {
-          const payload = (await resp.json()) as { data: ProviderResource[] };
-          loaded.providerResources = payload.data ?? [];
-        } else if (name === "provider-models") {
-          const payload = (await resp.json()) as { data: ProviderModel[] };
-          loaded.providerModels = payload.data ?? [];
-        } else if (name === "api-keys") {
-          const payload = (await resp.json()) as { data: APIKey[] };
-          loaded.keys = payload.data ?? [];
-        } else if (name === "routes") {
-          const payload = (await resp.json()) as { data: ModelRoute[] };
-          loaded.routes = payload.data ?? [];
-        } else if (name === "audit") {
-          const payload = (await resp.json()) as { data: RequestLog[] };
-          loaded.logs = payload.data ?? [];
-        } else if (name === "audit-events") {
-          const payload = (await resp.json()) as { data: AuditEvent[] };
-          loaded.auditEvents = payload.data ?? [];
-        } else if (name === "alerts") {
-          const payload = (await resp.json()) as { data: AlertEvent[] };
-          loaded.alerts = payload.data ?? [];
-        } else if (name === "alert-deliveries") {
-          const payload = (await resp.json()) as { data: AlertDelivery[] };
-          loaded.alertDeliveries = payload.data ?? [];
-        } else if (name === "approvals") {
-          const payload = (await resp.json()) as { data: ApprovalRequest[] };
-          loaded.approvals = payload.data ?? [];
-        } else if (name === "sqlite-backups") {
-          const payload = (await resp.json()) as { data: SQLiteBackup[] };
-          loaded.sqliteBackups = payload.data ?? [];
-        } else if (name === "daily-usage") {
-          loaded.dailyUsage = (await resp.json()) as UsageDaily;
-        } else if (name === "breakdown") {
-          loaded.breakdown = (await resp.json()) as UsageBreakdown;
-        } else if (name === "timeseries") {
-          const payload = (await resp.json()) as { data: UsagePoint[] };
-          loaded.timeseries = payload.data ?? [];
-        } else if (name === "users") {
-          const payload = (await resp.json()) as { data: AdminUser[] };
-          loaded.users = payload.data ?? [];
-        } else if (name === "provider-catalog") {
-          const payload = (await resp.json()) as { data: ProviderCatalogEntry[] };
-          loaded.providerCatalog = payload.data ?? [];
-        } else if (name === "provider-adapters") {
-          const payload = (await resp.json()) as { data: AdapterDescriptor[] };
-          loaded.providerAdapters = payload.data ?? [];
-        } else if (name === "provider-monitoring") {
-          const payload = (await resp.json()) as { data: ProviderMonitoringSnapshot[] };
-          loaded.providerMonitoring = payload.data ?? [];
-        } else if (name === "plugins") {
-          const payload = (await resp.json()) as { data: PluginDescriptor[] };
-          loaded.plugins = payload.data ?? [];
-        } else if (name === "plugin-marketplace") {
-          const payload = (await resp.json()) as {
-            data?: {
-              source_url?: string;
-              available?: boolean;
-              error?: string;
-              plugins?: PluginMarketplacePlugin[];
-            };
-          };
-          loaded.pluginMarketplace = payload.data?.plugins ?? [];
-          loaded.pluginMarketplaceSourceURL = payload.data?.source_url;
-          loaded.pluginMarketplaceAvailable = payload.data?.available;
-          loaded.pluginMarketplaceError = payload.data?.error;
-        } else if (name === "plugin-chain") {
-          const payload = (await resp.json()) as { data: GatewayChainPlan };
-          loaded.pluginChain = payload.data ? { ...payload.data, hooks: payload.data.hooks ?? [] } : { hooks: [] };
-        } else if (name === "plugin-ui") {
-          const payload = (await resp.json()) as { data: AdminUIContribution[] };
-          loaded.pluginUI = payload.data ?? [];
-        } else if (name === "plugin-actions") {
-          const payload = (await resp.json()) as { data: PluginActionDescriptor[] };
-          loaded.pluginActions = payload.data ?? [];
-        } else if (name === "plugin-background-jobs") {
-          const payload = (await resp.json()) as { data: PluginBackgroundJobDescriptor[]; runs?: PluginBackgroundJobRunRecord[] };
-          loaded.pluginBackgroundJobs = payload.data ?? [];
-          loaded.pluginBackgroundRuns = payload.runs ?? [];
-				} else if (name === "billing-connectors") {
-					const payload = (await resp.json()) as { data: BillingConnector[] };
-					loaded.billingConnectors = payload.data ?? [];
-				} else if (name === "billing-records") {
-					const payload = (await resp.json()) as { data: BillingRecord[] };
-					loaded.billingRecords = payload.data ?? [];
-				} else if (name === "billing-sync-runs") {
-					const payload = (await resp.json()) as { data: BillingSyncRun[] };
-					loaded.billingSyncRuns = payload.data ?? [];
-				} else if (name === "reconciliation-rules") {
-					const payload = (await resp.json()) as { data: ReconciliationRule[] };
-					loaded.reconciliationRules = payload.data ?? [];
-				} else if (name === "reconciliation-runs") {
-					const payload = (await resp.json()) as { data: ReconciliationRun[] };
-					loaded.reconciliationRuns = payload.data ?? [];
-        } else if (name.startsWith("resource:")) {
-          const kind = name.slice("resource:".length);
-          const payload = (await resp.json()) as { data: AdminResource[] };
-          loaded.resources = { ...(loaded.resources ?? {}), [kind]: payload.data ?? [] };
+        const result = responses[index];
+        if (result.status === "rejected") {
+          if (requests[index].name === "overview") loaded.summaryStatus = { state: "error" };
+          if (!isAuthExpiredError(result.reason)) failures.push(result.reason instanceof Error ? result.reason.message : tx("连接失败"));
+          continue;
         }
+        const resp = result.value;
+        if (!resp.ok) {
+          if (requests[index].name === "overview") loaded.summaryStatus = { state: "error" };
+          if (resp.status === 403 && requests[index].optional) skippedResources.push(loadRequestLabel(requests[index].name));
+          else failures.push(await readLoadError(resp, requests[index].name));
+          continue;
+        }
+        await applyViewPayload(loaded, requests[index].name, resp);
       }
+      if (controller.signal.aborted) return;
+      if (failures.length > 0) setError(failures.join(" · "));
 
       setData((current) => mergeLoadedData(current, loaded));
       if (skippedResources.length > 0) {
         setNotice(permissionPartialLoadMessage(skippedResources));
       }
     } catch (err) {
-      if (isAuthExpiredError(err)) return;
+      if (controller.signal.aborted || isAuthExpiredError(err)) return;
       setError(err instanceof Error ? err.message : tx("连接失败"));
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
   }
-  loadRef.current = load;
 
   async function login(identity: string, password: string) {
+    setLoginError("");
     setLoading(true);
     setError("");
     try {
@@ -644,6 +594,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
   }
 
   async function logout() {
+    setLoginError("");
     setPendingAction(null);
     setIssuedKey("");
     if (adminToken) {
@@ -665,6 +616,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
     if (!modal) return;
     setLoading(true);
     setError("");
+    setModalSaveError(null);
     try {
       if (modal.item) {
         await modal.config.update?.(api, modal.item, values, data);
@@ -675,7 +627,9 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
       await load();
     } catch (err) {
       if (isAuthExpiredError(err)) return;
-      setError(err instanceof Error ? err.message : tx("保存失败"));
+      const message = err instanceof Error ? err.message : tx("保存失败");
+      setModalSaveError({ source: modal, message });
+      setError(message);
     } finally {
       setLoading(false);
     }
@@ -860,6 +814,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
   async function saveModelRoutingPolicy(model: Model, policy: ModelRoutePolicy, successMessage = `已应用 ${model.name} 的模型路由策略`) {
     setLoading(true);
     setError("");
+    setRoutingPolicyError("");
     setNotice("");
     try {
       await adminMutate(api, `/api/admin/model-routing-policies/${encodeURIComponent(model.name)}`, "PATCH", policy);
@@ -867,7 +822,8 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
       await load();
     } catch (err) {
       if (isAuthExpiredError(err)) return;
-      setError(err instanceof Error ? err.message : tx("更新模型路由策略失败"));
+      const message = err instanceof Error ? err.message : tx("更新模型路由策略失败");
+      setRoutingPolicyError(message);
     } finally {
       setLoading(false);
     }
@@ -917,7 +873,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
     return (
       <LoginView
         loading={loading}
-        error={error}
+        error={loginError || error}
         baseURL={baseURL}
         identityProviders={loginIdentityProviders}
         oauthReturnURL={oauthReturnURL}
@@ -959,6 +915,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
 
       <section className="workspace">
         <TopNav
+          api={api}
           activeView={activeView}
           data={data}
           user={currentUser}
@@ -986,7 +943,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
           {apiKeyUsageID ? (
             <APIKeyUsageView api={api} data={data} user={currentUser} keyID={apiKeyUsageID} onBack={() => selectView("api-keys")} />
           ) : activeView === "overview" ? (
-            <OverviewView data={data} user={currentUser} onSelectView={selectView} />
+            <OverviewView data={data} user={currentUser} onSelectView={selectView} onRefresh={() => load("overview")} />
           ) : activeView === "playground" ? (
             <PlaygroundPage api={api} data={data} canViewRoutes={canAccessView(currentUser, "routes")} />
           ) : activeView === "gateway" ? (
@@ -1010,6 +967,8 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
             />
           ) : activeView === "billing" ? (
             <BillingView api={api} data={data} user={currentUser} loading={loading} onReload={() => load("billing")} />
+          ) : activeView === "alert-events" ? (
+            <AlertEventsView api={api} data={data} actionPending={loading} onAction={(action, item) => void runResourceAction(action, item, data)} />
           ) : activeView === "audit" ? (
             <AuditView api={api} data={data} user={currentUser} />
           ) : activeView === "database-status" ? (
@@ -1093,6 +1052,8 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
             </div>
           ) : activeView === "routes" && activeConfig ? (
             <RouteStrategyView
+              onClearError={() => { setError(""); setRoutingPolicyError(""); }}
+              error={routingPolicyError}
               config={activeConfig as ResourceConfig<ModelRoute>}
               data={data}
               initialQuery={routeModelQuery}
@@ -1202,6 +1163,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
       {modal ? (
         <EditModal
           state={modal}
+          submitError={modalSaveError?.source === modal ? modalSaveError.message : ""}
           data={data}
           api={api}
           currentUser={currentUser}
@@ -1222,6 +1184,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
           mode="create"
           api={api}
           catalog={data.providerCatalog}
+          existingProviders={data.providers}
           providerModels={data.providerModels}
           resources={data.providerResources}
           providerAdapters={data.providerAdapters}
@@ -1235,6 +1198,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
             setProviderCreateOpen(false);
             await load();
           }}
+          onCatalogSynced={reloadProviderCatalog}
           setLoading={setLoading}
           setError={setError}
           setNotice={setNotice}
@@ -1247,6 +1211,7 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
           provider={providerEditItem}
           api={api}
           catalog={data.providerCatalog}
+          existingProviders={data.providers}
           providerModels={data.providerModels}
           routes={data.routes}
           resources={data.providerResources.filter((resource) => resource.provider_id === providerEditItem.id)}
@@ -1365,12 +1330,13 @@ export function AdminConsole({ defaultBaseURL }: { defaultBaseURL: string }) {
     if (!action.run) return;
     setLoading(true);
     setError("");
-    setNotice("");
+    setNotice(action.pendingMessage ? tx(action.pendingMessage) : "");
     try {
       await action.run(api, item, appData);
       setNotice(tx(action.doneMessage?.(item) ?? "操作已完成"));
       await load();
     } catch (err) {
+      setNotice("");
       if (isAuthExpiredError(err)) return;
       setError(err instanceof Error ? err.message : tx("操作失败"));
     } finally {

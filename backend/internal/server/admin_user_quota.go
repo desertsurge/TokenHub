@@ -37,10 +37,6 @@ func (s *Server) handleAdminUserQuotaTenantsGet(w http.ResponseWriter, r *http.R
 	writeJSON(w, http.StatusOK, map[string]any{"data": tenants})
 }
 
-func (s *Server) userQuotaSnapshot(user AdminUser) (UserQuotaSnapshot, error) {
-	return s.userQuotaSnapshotForTenant(user, "")
-}
-
 func (s *Server) userQuotaSnapshotForTenant(user AdminUser, tenantExternalID string) (UserQuotaSnapshot, error) {
 	userID := strings.TrimSpace(user.ID)
 	if userID == "" {
@@ -58,7 +54,7 @@ func (s *Server) userQuotaSnapshotForTenant(user AdminUser, tenantExternalID str
 			continue
 		}
 		scope := strings.ToLower(strings.TrimSpace(firstStringField(resource.Fields, "scope", "scope_type")))
-		if scope != "user" || strings.TrimSpace(firstStringField(resource.Fields, "scope_id")) != userID {
+		if scope != "user" || !userQuotaPolicyApplies(strings.TrimSpace(firstStringField(resource.Fields, "scope_id")), userID) {
 			continue
 		}
 		policyTenantID := strings.TrimSpace(firstStringField(resource.Fields, "tenant_id", "tenant_external_id"))

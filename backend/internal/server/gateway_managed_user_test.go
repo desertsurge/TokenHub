@@ -208,6 +208,7 @@ func TestGatewayMemberCreatesManagedUserBeforeOIDCLogin(t *testing.T) {
 }
 
 func TestGatewayManagedProviderRequiresExplicitOIDCClaims(t *testing.T) {
+	t.Setenv("TOKENHUB_REQUIRE_HTTPS", "true")
 	store := NewMemoryStore()
 	seedManagedGatewayUser(t, store, "profile_scoped", "scoped@example.test")
 	server := NewWithConfig(store, Config{SecretKey: "test_secret"})

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"log"
 	"net/http"
 	"strings"
 )
@@ -97,8 +98,49 @@ func (s *Server) validateUserQuotaPolicyTarget(user AdminUser, resourceID, statu
 	if target.Status != StatusActive && !strings.EqualFold(strings.TrimSpace(resultingStatus), StatusDisabled) {
 		return NewHTTPError(http.StatusBadRequest, "invalid_quota_policy_scope", "User quota policies require an active user")
 	}
+	if tenantID := strings.TrimSpace(firstStringField(fields, "tenant_id", "tenant_external_id")); tenantID != "" {
+		targetHasTenant, err := s.adminUserHasActiveTenantChecked(target.ID, tenantID)
+		if err != nil {
+			log.Printf("[tokenhub] failed to validate quota target tenant scope user_id=%s tenant_id=%s: %v", target.ID, tenantID, err)
+			return NewHTTPError(http.StatusInternalServerError, "quota_tenant_scope_unavailable", "Tenant membership could not be verified")
+		}
+		if !targetHasTenant {
+			if normalizeAdminRole(user.Role) == "team_leader" {
+				return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage user quotas within an active shared tenant")
+			}
+			return NewHTTPError(http.StatusBadRequest, "invalid_quota_policy_scope", "Tenant-scoped user quotas require an active user membership in the tenant")
+		}
+		if normalizeAdminRole(user.Role) == "team_leader" {
+			actorHasTenant, err := s.adminUserHasActiveTenantChecked(user.ID, tenantID)
+			if err != nil {
+				log.Printf("[tokenhub] failed to validate quota actor tenant scope user_id=%s tenant_id=%s: %v", user.ID, tenantID, err)
+				return NewHTTPError(http.StatusInternalServerError, "quota_tenant_scope_unavailable", "Tenant membership could not be verified")
+			}
+			if !actorHasTenant {
+				return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage user quotas within an active shared tenant")
+			}
+		}
+	}
 	if normalizeAdminRole(user.Role) == "team_leader" && !userHasTeam(target, user.TeamID) {
 		return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage quotas for users in own team")
 	}
 	return nil
+}
+
+func quotaPolicyApplies(scope string, scopeID string, project Project, key APIKey, attributedUserID string) bool {
+	if scope == "" || scope == "global" || scope == "organization" {
+		return scopeID == "" || scopeID == "default" || scopeID == "global"
+	}
+	switch scope {
+	case "project":
+		return scopeID == "" || scopeID == project.ID
+	case "api_key", "key":
+		return scopeID == "" || scopeID == key.ID
+	case "team":
+		return scopeID == "" || scopeID == project.TeamID
+	case "user":
+		return userQuotaPolicyApplies(scopeID, strings.TrimSpace(attributedUserID))
+	default:
+		return false
+	}
 }

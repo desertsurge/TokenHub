@@ -29,6 +29,54 @@ Language: [English](../administrator-guide.md) | 简体中文 | [日本語](../j
 
 Anthropic Provider 默认使用 `x-api-key` 认证。如果 Anthropic 兼容上游要求 `Authorization: Bearer`，请打开 Provider 的「高级」页签，保持「渠道商类型」为「Claude / Anthropic」，并在「Anthropic 认证方式」中选择「Authorization Bearer」。TokenHub 会从加密保存的 Provider API Key 生成对应 Header，并且只发送所选的认证 Header；不要在自定义 Headers 中重复填写凭据。
 
+## 管理供应商、模型和路由
+
+点击「添加供应商」即可直接选择供应商卡片。可以搜索已安装的目录或选择自定义接入；已经接入的供应商仍可添加新实例，用于其他账号、地域或环境。API 接入将凭据和模型选择放在同一页面。供应商连接参数未改变时，重复测试连接会保留待引入模型的选择。测试尚未完成时切换供应商，稍后返回的旧测试结果不会改变新供应商的草稿。手动加载或连接测试成功后完成模型加载时，同一连接待执行的自动发现不会再次加载并清空已选模型。账号接入直接打开授权，默认通道以摘要展示，高级设置保留手动凭据及连接覆盖配置。保存供应商只会引入上游模型库存，不会发布对外模型。
+
+供应商选择弹窗顶部支持「全部」「订阅与账号」「供应商」「中转聚合」和「本地部署」分类筛选。切换分类保留搜索内容并显示匹配数量，筛选不会触发连接测试；没有匹配供应商时仍可选择自定义接入。
+
+自定义接入会在名称和 Base URL 旁直接显示「渠道商类型」，方便在测试前确认协议。返回供应商选择页并重新选择同一个自定义接入时，会保留当前草稿中的协议、认证设置和模型选择。
+
+供应商默认列表分别展示配置启用状态和观测健康状态。页顶统计已启用供应商数量，不根据配置推断健康状态。没有观测记录时显示「待观测」。进入「可用性监控」只读取最近一次已保存的探测、性能和账号额度快照，不会在打开页面时调用供应商上游；后台任务每 5 分钟刷新健康状态和支持的额度，手动测试及账号刷新仍会立即执行。搜索与分类条件在切换时保留。每行在空间足够时直接展示全部有权限的操作，仅将放不下的操作收进「更多」；可用宽度或界面语言变化时，操作布局会自动调整。
+
+「模型目录」以「新增模型」为主操作。先选择目录模板，再确认对外模型 ID、已引入的上游模型和价格。模板元数据收进高级设置并显示摘要；自定义模型及校验错误会展开必要字段。发布状态与线路可用性仍分别呈现。每行在空间足够时直接展示编辑、路由、账单、发布/下线和删除，仅将放不下的操作收进「…」菜单；可用宽度或界面语言变化时，操作布局会自动调整。关闭账单后，键盘焦点返回可见的账单操作或该模型的「…」按钮。供应商成本与统一对外价格保持独立，未知价格与明确免费也继续区分。点击模型名称可查看完整能力、支持协议和参数；管理员还可查看全部上游映射及其项目作用域。只读用户可以查看模型详情，但不会看到上游信息。
+
+展开「高级模型设置」可调整可选的缓存写入价格（包括 5 分钟和 1 小时价格）及分时价格。字段折叠时，模板预填的值仍会随模型保存，包括明确填写的零价格。
+
+「路由策略」按对外模型显示一行摘要，默认只看已配置模型。点击「配置」在弹层中编辑该模型的策略。七种策略仍全部可见，单线路资源绑定、项目范围和插件字段也继续保留。策略混合时明确提示不一致；保存失败保留草稿，离开有修改的策略前需要确认放弃。删除最后一条线路后，该模型的弹层保持打开并显示空状态，便于添加替代线路或主动关闭。质量与成本策略仍依据管理员维护的评分，不代表自动模型评测或实时市场价格。
+
+如果现有线路使用编辑器无法识别的策略，界面会显示已保存的策略标识，并要求明确选择受支持的策略后才能保存。仅打开编辑器不会替换原有策略。
+
+使用合成数据的界面截图：[供应商选择](../assets/screenshots/admin-management/provider-picker.png)、[供应商列表](../assets/screenshots/admin-management/providers.png)、[API 连接](../assets/screenshots/admin-management/provider-connection.png)、[模型目录](../assets/screenshots/admin-management/models.png)、[创建模型](../assets/screenshots/admin-management/model-create.png)、[路由摘要](../assets/screenshots/admin-management/routes.png)、[路由编辑器](../assets/screenshots/admin-management/route-editor.png)和[移动端路由](../assets/screenshots/admin-management/mobile-routes.png)。
+
+### 一个 Provider 使用多个 API Key
+
+一个 API Provider 可以包含多个上游 API Key 资源，共享模型库存和默认连接配置。编辑 Provider，在「连接」页签中使用「API Key 资源池」添加、编辑、启用、禁用或删除资源。每个资源都有独立的名称、可选 Base URL 覆盖值、优先级、权重、最大并发、RPM 和 TPM。密钥池操作立即保存，独立于 Provider 表单的「保存」操作；关闭 Provider 编辑器不会撤销这些操作。
+
+密钥池编辑器要求权重为正整数。新建或修改优先级时须填写从 1 开始的正整数，数值越小越优先。已有优先级为 0 的资源可以在编辑时保留 0：它仍表示未指定，按优先级 9999 调度，因此改名或轮换密钥不会改变调度顺序。并发、RPM 或 TPM 填 0 表示不限制。启用资源会恢复其健康状态，并清除失败次数和冷却时间，使其可以重新接收流量。
+
+添加资源时填写新密钥，或明确勾选「使用 Provider 已保存的密钥」以继承 Provider 已保存的凭据。已保存的密钥不会回填到编辑器。编辑现有资源时，API Key 留空会保留当前凭据，填写新值则轮换密钥。没有独立凭据的资源会继承 Provider API Key，因此更新 Provider 凭据也会改变该资源实际使用的密钥。
+
+在「路由策略」中，将线路的资源绑定留空，即可从该 Provider 的可用资源中选择；可选的资源组会进一步缩小范围。明确绑定资源后，该线路只使用所选资源。资源优先级和权重参与路由，并发、RPM 和 TPM 设置作用于所选资源。存在可用资源时，Provider 的主 API Key 不会自动作为额外成员加入密钥池；如果希望它与其他密钥共同参与，请添加一个继承主密钥的资源。
+
+编辑密钥会保留现有资源组，包括空资源组，因此改名或轮换密钥不会改变按资源组筛选的线路对它的选择范围。
+
+普通 API Provider 的未绑定线路保留现有回退行为：没有可用资源时（例如所有资源均被禁用或不健康），会回退到 Provider 连接。因此，禁用全部池成员不会停用 Provider 的主凭据。要停止这类流量，请禁用 Provider 或线路；如果线路必须依赖某个资源，请明确绑定该资源。订阅/账号型 Provider 仍要求使用其账号资源。
+
+删除资源会清除其线路绑定，这些线路会恢复自动选择资源，可能使用池内其他密钥或 Provider 的主凭据。如果需要保留线路绑定，请禁用资源而非删除。
+
+例如，为两个 DeepSeek 密钥配置密钥池：
+
+1. 添加一个 DeepSeek Provider，测试连接并引入所需模型。
+2. 编辑该 Provider，进入「连接 > API Key 资源池」，添加 `DeepSeek Key A`；如果第一个密钥已保存在 Provider 上，勾选「使用 Provider 已保存的密钥」。
+3. 添加 `DeepSeek Key B` 并填写第二个密钥。按各自上游额度设置资源限制。如果使用优先级加权策略并希望均衡分配，为两个资源设置相同优先级和相等权重。
+4. 发布对外模型，配置到此 DeepSeek Provider 及已引入上游模型的线路。资源绑定留空即可使用密钥池，也可以选择某个资源，将线路固定到该资源。
+5. 在「模型演练场」发起请求，通过诊断信息或请求日志检查实际选中的 Provider 资源。
+
+在「添加供应商」中再次选择 DeepSeek 会创建独立的 Provider 实例，不会覆盖已有连接。不同配置或模型库存适合使用独立实例；多个密钥需要共享同一 Provider 的配置和模型时，使用 API Key 资源池。
+
+接入订阅/账号时，如果 Provider 已保存但账号资源保存失败，请保持编辑器打开，修正错误后重试。重试会用当前设置和已选模型更新该 Provider，再创建账号资源，不会新建另一个 Provider。关闭编辑器会结束本次重试会话；之后应打开已保存的 Provider，为其添加账号资源。
+
 ## 插件管理
 
 打开「插件管理」，可以按 Provider 集成、请求链路、UI 模板或自动化分类浏览统一的内置与已安装插件列表。每个详情页都会说明插件用途并展示插件包文件；只有已经实现的声明式设置界面才会显示设置页。从插件市场或本地包安装时，系统会校验 checksum，将包写入 `TOKENHUB_PLUGIN_DIR`，并通过运行时热加载评估。声明式界面包可以生效。带后端命令的启用外部包则会显示为「启动失败」，保持已安装且可检查，并且不会注册 Provider、Hook、任务或 Action，因为当前版本尚不支持外部执行。内置插件可以启用或禁用，但不能卸载；外部包还可以更新或卸载。
@@ -71,13 +119,25 @@ TokenHub 会向演练场输出统一的 SSE 事件格式。所选上游支持流
 
 新用量记录还会固化请求发生时解析出的成本中心。成本中心用量、强制预算累计及重新生成的分摊账单均使用该快照，不受后续项目、团队或额度策略变更影响。旧记录没有成本中心快照，仍沿用按项目现值解析的兼容行为；不能据此证明或自动回填其历史成本中心。
 
-单 Key「用量」页以保存的 Key ID 作为趋势、模型与错误分布和请求明细的严格边界。轮换关系只用于提示，不会合并新旧 Key 的用量。当前日/月 Key 额度卡使用 UTC 桶，并采用网关单 Key 准入检查所用的全局、项目、团队和 Key 额度解析。用户聚合额度会单独执行，不包含在这个单 Key 视图中。平台管理员还可以查看 Provider 和 Resource 聚合表现；其他角色仍遵守现有请求详情权限，Provider 真实成本只对平台管理员可见。
+单 Key「用量」页以保存的 Key ID 作为趋势、模型与错误分布和请求明细的严格边界。轮换关系只用于提示，不会合并新旧 Key 的用量。当前日/月 Key 额度卡使用配置的配额时区，并采用网关单 Key 准入检查所用的全局、项目、团队和 Key 额度解析。用户聚合额度会单独执行，不包含在这个单 Key 视图中。平台管理员还可以查看 Provider 和 Resource 聚合表现；其他角色仍遵守现有请求详情权限，Provider 真实成本只对平台管理员可见。
 
-## 当天用量看板
+项目归因表会显示可解析的可见项目名称，无法解析时保留项目 ID（默认项目使用内置名称）。「资源账号」维度指请求使用的上游 Provider Resource，而非 API Key 的归属用户；历史用量记录缺少 Provider Resource ID 时会聚合为 `unknown`，不会从 Key 的归属用户推断上游资源。
 
-打开「用量」页面，可以在长期管理层报表上方查看当天用量。当天区块展示今日 Token、请求数、估算成本、缓存读，并按 Token 类型、模型、项目和 API Key 拆分。平台管理员还会看到 Provider 和 Provider Resource 表；其他角色只会收到其余按权限裁剪后的维度。团队负责人还会看到本团队成员用量，治理角色会看到成本中心归因。
+## 全局用量看板
 
-自然日边界来自「系统设置 > Gateway Base Settings > 用量看板时区」。请使用 IANA 时区，例如 `UTC`、`Asia/Shanghai` 或 `America/New_York`。TokenHub 会集中保存该设置，因此所有管理员看到相同的当天窗口，并在该时区的本地零点重置。用量页面打开期间，当天区块每 30 秒刷新一次。
+打开「用量」页面，使用顶部的「今日」「7 天」「30 天」「全部」切换统计时间，默认选中今日。估算成本、Token、缓存读取、推理 Token、调用次数、输入/输出趋势和归因表格会同步使用所选时间范围。缓存读取已包含在输入 Token 中，推理 Token 已包含在输出 Token 中，不会重复计入总量。估算成本来自 TokenHub 已记录用量，不是供应商账号余额，也不是已对账的上游账单。请求数包含失败请求；归因表中的「用量记录」按实际用量记录计数，因此两者可能不同。演练场请求不计入统计。
+
+自然日边界来自「系统设置 > Gateway Base Settings > 用量看板时区」。请使用 IANA 时区，例如 `UTC`、`Asia/Shanghai` 或 `America/New_York`。「今日」从该时区本地零点开始；「7 天」「30 天」分别包含今日及此前 6 个、29 个自然日；「全部」从当前权限范围内最早的用量记录或请求日志开始，包括首条用量记录之前的失败请求。两类记录都不存在时，报表不提供开始时间。各范围均截至当前时间。今日趋势按小时聚合，其余范围按天聚合；全部历史超过 90 天时按月聚合。页面显示统计窗口和时区，便于确认统计口径。
+
+页面打开期间，所选范围每 30 秒刷新一次，也可点击「刷新」立即更新。切换时间范围会重新加载报表；加载或失败时，不会把上一范围的总量显示为新结果。请求失败可点击「重试」，无记录的范围会明确显示空状态。
+
+归因数据仍按权限裁剪。平台管理员可查看 Provider 和 Provider Resource 表；其他角色只会收到有权限的其余维度。团队负责人还会看到本团队成员用量，治理角色会看到成本中心归因。时间筛选不会扩大这些权限。
+
+## 配额重置时区
+
+在「系统设置 > Gateway Base Settings > 配额时区」中设置 IANA 时区，例如 `Asia/Shanghai`（对应 `cfg_gateway` 的 `quota_timezone` 字段）。默认值为 `UTC`，旧安装缺少该字段或留空时也使用 UTC。`TZ` 和 `dashboard_timezone` 不会覆盖此设置。每日请求数、Token 和费用配额在本地零点重置；每月配额在本地每月第一天零点重置，并遵循夏令时规则。API Key 限额、继承的限额、用户聚合配额及其当前用量卡均使用此设置。分钟限流和账单/预算周期仍保持现有的 UTC 边界。
+
+修改立即影响新请求准入和当前用量视图。执行中的请求以及后台任务的结算、退款和恢复仍使用准入时保存的桶；未保存快照的旧请求仍使用 UTC。历史计数不会重新分配，因此切换时区可能缩短或延长过渡周期，也可能复用已有的日期/月度桶。建议在低流量时段切换，并检查限额与当前消耗。启用非 UTC 时区前须升级所有后端副本；回滚到不支持此设置的版本前，先恢复 UTC 并等待未完成任务结束。
 
 ## 本地 Agent 只读成本访问
 
@@ -97,6 +157,12 @@ RPM 在调用 Provider 前扣减。TPM 同时按请求的预估输入量和最�
 
 平台管理员和团队负责人都可在「成本治理 > 额度策略」中选择 `user` 作用域，并把有效用户 ID 填入 `scope_id`，以配置用户聚合限额。团队负责人只能管理自己团队内用户的策略；平台管理员可以管理任意启用用户。用户选择器会按当前管理员权限列出可用用户，策略表会显示当前日用量和月用量。用户策略支持完整额度字段：RPM、TPM、日/月请求数、日/月 Token、日/月成本和最大并发。
 
+为每位用户配置默认额度时，平台管理员选择 `user` 作用域和「所有用户（每人独立额度）」，填写限额并启用策略。API 使用 `scope: "user", scope_id: "all_users"` 表示此模板；`all_users` 是保留的模板标识，不是实际用户，也不是所有用户共享的额度桶。该模板自动覆盖现有及未来用户，每位归属用户跨 Key、跨项目独立累计用量。仅平台管理员可管理此模板；团队负责人仍只能按既有权限管理单个用户策略。空 `scope_id` 仍然无效，不会创建默认策略。
+
+默认策略与匹配的单用户策略按各项限额中最小的正数共同生效。更大的单用户限额或零值均不能放宽已生效的正数默认限额。模板没有单一的 `current_usage`，因此表格显示「按用户分别统计」。启用或修改默认策略时，当前日/月额度周期内已记录的用量同样计入；禁用策略不会清空用户计数。
+
+此功能无需数据库结构迁移。旧版本不会执行 `all_users` 模板；回滚前，应为仍需限制的用户建立等效的单用户策略。
+
 TokenHub 使用与用量统计相同的归属顺序解析用户：先取 API Key 的 `owner_user_id`，再取旧 Key 元数据中的 `created_by`，最后取项目的 `owner_user_id`。归属于同一用户的所有 Key 都会消耗同一组用户桶，包括不同项目中的 Key。轮换、吊销、删除或替换 Key 不会重置这些计数，因为桶归属于用户而不是 Key。
 
 用户限额会与适用的 API Key、项目、团队和全局限额同时执行。所有正数限额继续使用现有的最严格值规则，但用户计数始终是跨 Key 聚合，而不是为每个 Key 单独发放额度。用户最大并发租约会与有效的 Key 级并发租约同时持有，因此任一约束都不能绕过另一个约束。
@@ -104,6 +170,10 @@ TokenHub 使用与用量统计相同的归属顺序解析用户：先取 API Key
 租户托管用户的策略应填写 `tenant_external_id`。该策略只对同一租户内的请求生效；空租户值仅保留给本地或旧版无租户用户，不会继承到带租户上下文的请求。
 
 系统会在调用任何 Provider 前预留用户请求数和预估 Token。共享结算事务会把预留量对账为实际计量用量，并以请求 ID 作为持久化幂等标记，覆盖普通、流式、图片和后台 Responses 调用。后台任务会持久化预留状态，使取消、重启恢复和过期 worker 无法重复结算。PostgreSQL 使用事务级 advisory lock 与行锁在多个副本间协调；SQLite 使用单后端事务串行化。被阻止的请求会在调用 Provider 前返回 HTTP 429，并把 `details.scope` 设为 `user`。审计载荷、告警和指标只保留这一有限作用域，不暴露用户 ID 或任何 API Key 密钥。
+
+## 图片任务访问
+
+图片任务查询绑定到创建任务的 API Key。同一租户、同一用户的企业托管密钥也可以查询当前项目内的任务，其他用户的密钥不可查询。托管密钥重新绑定到其他项目后，只有原始创建密钥可以恢复旧任务的访问，并须重新校验原项目、用户和模型权限。
 
 ## 自托管兼容 API
 
@@ -126,6 +196,25 @@ TokenHub 会把最后一次成功加载的 Provider 目录保存在数据库中�
 模型选择器通过 `GET /v1/models` 发现实时库存，并完整保留 Kronk 模型 ID 中的 `/`、`:` 和量化后缀。引入选中的库存后，在「模型目录」中创建对外标准模型名，再到「路由策略」将其映射到 Kronk 模型 ID。重复引入保持幂等。后续模型发现成功时，已从 Kronk 移除的模型会被标记为不可用，但不会删除其库存或路由；发现失败不会改写现有配置。
 
 Kronk 路由支持 OpenAI-compatible Chat Completions、Responses 和 Embeddings，包括 SSE 流式输出。TokenHub 继续执行客户端认证、项目隔离、配额、审计、路由与故障转移策略；不会把调用方的 `Authorization` 请求头转发给 Kronk，也不会在管理响应、审计载荷、日志或上游错误响应中暴露保存的 Kronk token。
+
+### Dify 应用
+
+创建类型为 `dify` 的 Provider，即可把一个 Dify 应用作为 chat-completion 模型对外提供。Base URL 填 Dify 实例根地址（末尾带 `/v1` 会被自动归一），API key 填该应用「API 访问」页面中的 Service API key。一个 Provider 恰好对应一个 Dify 应用；路由到该 Provider 的模型名是 TokenHub 本地名称，照常在「模型目录」创建对外模型，再到「路由策略」完成映射。该 Provider 通过管理 API 以 `"type": "dify"` 创建，应用清单以自定义模型导入，连接测试通过 `GET /v1/parameters` 校验应用密钥，而不拉取模型列表。
+
+Provider 选项决定应用协议：
+
+| 选项 | 含义 |
+| --- | --- |
+| `dify_app_type` | `chat`（默认）对应 Chatflow、Agent、Chatbot 应用，走 `/v1/chat-messages`；`workflow` 对应 Workflow 应用，走 `/v1/workflows/run` |
+| `dify_input_variable` | 接收拼接后完整对话的 Workflow 输入变量名；默认 `query` |
+| `dify_output_variable` | 保存回答的 Workflow 输出变量名；默认 `answer`，找不到时依次尝试 `text`、`result`、`output` 以及唯一的字符串输出 |
+
+网关对 Dify 无状态：每个请求都会开启新的 Dify 会话，完整的 OpenAI 消息列表会被拼接进请求，因此不会使用 Dify 侧的会话记忆。Chat 类应用从 Dify 的 `metadata.usage` 上报完整的 prompt、completion 和 total 用量；Workflow 运行只在 `total_tokens` 中上报运行总量，TokenHub 如实记录、不虚构输入/输出拆分，因此基于组件计价的成本核算取决于该模型的定价方式。
+
+流式请求把 Dify SSE 事件映射为 OpenAI 分片：chat 应用为 `message` 与 `message_end`（Agent 应用的可见回答改经 `agent_message` 送达），workflow 应用为 `text_chunk` 与 `workflow_finished`；未收到终止事件就结束的 Dify 流会被视为截断而非完成。Dify Provider 仅支持 chat 与流式 chat；Responses 与 embeddings 请求返回 `501 provider_capability_not_supported`。
+
+如果想让 Dify 应用反向通过 TokenHub 调用模型，在 Dify 内添加指向 TokenHub `/v1` 端点、使用 TokenHub API key 的 `OpenAI-API-compatible` 模型供应商即可，TokenHub 侧无需任何配置。
+
 ## 系统提示词转换处理
 
 Claude Code 可能在 Anthropic Messages 请求的 `system` 数组开头插入归因文本块。该块包含可能随请求变化的客户端元数据，可能导致第三方上游无法复用原本稳定的提示词前缀。
@@ -153,26 +242,36 @@ TokenHub 将模型生命周期拆成三个独立的管理区域：
 | 管理区域 | 含义 |
 | --- | --- |
 | **Provider Channels** | 上游连接及其已引入的模型库存。基于目录创建 Provider 时必须至少选择一个模型，但只引入库存不会对客户端开放；自定义 Provider 可以先空建，待上游连接可用后再加载模型。 |
-| **模型目录** | 只管理提供给业务应用的对外模型，即 API 契约。新建时先从内置模型参考目录选择模板，也可选择空白自定义模型；然后选择一个或多个已引入 Provider 模型，同步生成初始路由。这里的价格是统一对客价格，不随实际命中的 Provider 路由变化。 |
+| **模型目录** | 只管理提供给业务应用的对外模型，即 API 契约。可以从内置参考模板或空白自定义模型开始，选择初始 Provider 线路；也可以通过**从 Provider 引入**，为每个选中的上游模型创建同名对外模型及一条路由。这里的价格是统一对客价格，不随实际命中的 Provider 路由变化。 |
 | **Routing Policies** | 管理对外模型的 Provider 映射，并细调优先级、权重、项目作用域、流量分配和故障转移策略。 |
 
 AIP 集成接口 `GET /api/internal/models` 遵循模型目录的范围：返回已配置的对外模型，包括停用或尚未配置路由的模型；仅存在于内置参考目录的候选模型不返回。筛选、计数和分页均基于这个集合。列表中出现模型不代表上游已连通，也不代表已发布到 `GET /v1/models`。
 
-各区域的职责仍然分开：先添加 Provider 并引入库存；然后从内置参考目录挑选模型，创建它的对外契约、选择至少一条初始 Provider 线路并设置统一对外价格。所选模板会带出模型名、能力、上下文和建议价格，保存前均可调整。创建后，映射的新增、修改和删除只在 Routing Policies 中进行。模型目录只保留只读的上游摘要，行内入口会打开 Routing Policies 并筛选当前对外模型；Provider 渠道列表的“配置路由”会进入完整的 Routing Policies 页面，以便新增映射。例如，可以向客户端开放 `DeepSeek`，但将它路由到 `OpenAI Production / gpt-4.5`。同一个 Provider 模型可以支持多个对外别名，一个对外模型也可以路由到多个 Provider。
+先添加 Provider 并引入库存。需要自定义对外契约时，从内置参考目录挑选模型或选择空白自定义模型，选择至少一条初始 Provider 线路并设置统一对外价格。所选模板会带出模型名、能力、上下文和建议价格，保存前均可调整。创建后，映射的新增、修改和删除只在 Routing Policies 中进行。模型目录只保留只读的上游摘要，行内入口会打开 Routing Policies 并筛选当前对外模型；Provider 渠道列表的“配置路由”会进入完整的 Routing Policies 页面，以便新增映射。例如，可以向客户端开放 `DeepSeek`，但将它路由到 `OpenAI Production / gpt-4.5`。同一个 Provider 模型可以支持多个对外别名，一个对外模型也可以路由到多个 Provider。
+
+需要直接沿用上游模型 ID 时，打开**模型目录 > 从 Provider 引入**，选择已有且已启用的 Provider，再逐个勾选或批量选择已引入模型。搜索会缩小可选列表；批量选择只影响匹配结果，保留搜索范围之外的选择。已禁用或适配器不支持调用的模型不可选。保存前可查看一一对应关系：每个上游 ID 分别生成一个同名对外模型，以及指向当前 Provider 的一条路由。
+
+逐个确认对外售价，也可以向所选模型统一应用输入价和输出价。音频模型还需明确填写每秒美元价格；重排序模型可填写搜索单元价格。上游成本与对外售价仍分别维护，未知价格不等于免费。对于尚未确认零按量成本的订阅模型，可以显式确认按量成本为 0，订阅费用另行核算；这不会替你设置对外售价。其他尚未确认的上游成本需先在 Provider 库存中配置。成本确认先于模型创建保存；即使后续创建失败，已确认的成本仍会保留。
+
+选中模型后，**引入所选模型**可点击并检查必填项。底部会提示未填完整或无效的对外价格，订阅成本确认也固定在引入按钮旁。价格缺失或无效时，点击引入会清除搜索筛选并定位第一个待填写的价格，不会保存任何内容。统一价格只有点击**应用到所选模型**后才生效；若对客免费，请明确填写 `0`。价格填写完整后，按需确认订阅成本，再次点击引入即可。缺少必填项时点击引入会显示明确的错误提示。所选模型全部引入成功且目录刷新完成后，弹窗会自动关闭并显示更新后的模型目录；如有模型引入失败或目录刷新失败，弹窗保持打开，在底部显示结果和错误，剩余模型重试成功后也会自动关闭。
+
+已有对外模型的同名项不可引入，因此不会覆盖其价格或路由；仅用作参考模板的同名条目可以提升为对外模型。每个模型与初始路由一起保存；批量操作允许部分成功，对话框会保留成功结果，重试时只处理尚未完成的项目。需要为已有对外模型增加其他 Provider 时，请使用**路由策略**。
 
 内置 StepFun 渠道会严格区分普通 API 与 Step Plan 凭据：`StepFun (China)` 和 `StepFun (Global)` 使用按量付费的 `/v1` 地址；`StepFun Step Plan (China)` 和 `StepFun Step Plan (Global)` 使用订阅专用的 `/step_plan/v1` 地址。普通 API 与 Step Plan 的 Key 和 Base URL 不能混用，请选择与 Key 所属环境一致的渠道。
 
-Provider 模型价格代表真实上游成本，用于内部审计；模型目录价格代表统一对外收费，用于客户计费估算、额度计算、指标和用量报表。路由只选择上游实现，不会改变对外价格。
+Provider 模型价格代表真实上游成本，用于内部审计；模型目录价格代表统一对外收费，用于客户计费估算、额度计算、指标和用量报表。路由只选择上游实现，不会改变对外价格。chat 模型还可以跟随指定且已确认的 Provider 模型定价策略，所有线路使用同一价格来源。可视化分时编辑、准入快照、来源不可用时的处理及适用边界见[供应商分时价格与对外价格跟随](billing-pricing.md#供应商分时价格与对外价格跟随)。
 
-当 Provider 渠道、模型目录或路由策略还没有配置数据时，控制台会展示同一套三步引导：引入 Provider 库存、从内置模型目录中创建对外模型、再配置路由。主操作按钮始终指向最早尚未完成的前置步骤，避免管理员进入当前还无法完成的表单。
+当 Provider 渠道、模型目录或路由策略还没有配置数据时，控制台会展示同一套三步引导：引入 Provider 库存、从参考目录或直接从 Provider 创建对外模型、再配置路由。主操作按钮始终指向最早尚未完成的前置步骤，避免管理员进入当前还无法完成的表单。
 
 「发布状态」与「运行健康」相互独立。模型要出现在 `GET /v1/models` 中，必须同时满足：对外 `Model` 已启用、至少有一条已启用 `ModelRoute`，且在 API Key 配置了模型白名单时获得授权。Provider 或 Provider Resource 短时不健康不会改变该列表，只会影响当前请求能否成功，并在目录和路由诊断中单独展示。下线对外模型会将它从 `GET /v1/models` 移除，但保留映射，便于之后重新发布。
 
-### GPT-6 Astra
+### GPT-6 模型
 
 标准模型目录和内置 OpenAI Provider 库存已包含 `gpt-6-astra`。创建模型时选择它，并配置有访问权限的上游路由；目录收录不代表获得上游权限。Codex 订阅库存仍从账户发现。支持的推理档位为 `low`、`medium`、`high`、`xhigh`、`max`；Codex 探测和 Anthropic 到 Codex 的转换会保留 `max`。
 
 模板采用 OpenAI Standard 每百万 token 价格：输入 10 美元、缓存读取 1 美元、缓存写入 12.50 美元、输出 50 美元。输入超过 272,000 token 时，OpenAI 对整个请求的输入及缓存价格乘以 2，输出价格乘以 1.5。Provider 阶梯元数据记录了该差异；标准模板的固定价格不会自动应用上下文阶梯或 Batch/Flex/Fast 折扣及加价，请单独配置适用价格。参见 [OpenAI 模型说明](https://developers.openai.com/api/docs/models/gpt-6-astra)。
+
+同一目录还包含 `gpt-6.1-sol`、`gpt-6-sol` 和 `gpt-6-luna`，上下文窗口均为 1,050,000 token，最大输出均为 128,000 token。GPT-6.1 Sol 支持 `low`、`medium`、`high`、`xhigh`、`max` 推理档位；工具调用必须使用 Responses，Chat Completions 仅支持不带工具的请求。GPT-6 Sol 和 GPT-6 Luna 还支持 `none`；通过 Chat Completions 调用工具时须设置 `reasoning_effort=none`，启用推理的工具调用须使用 Responses。启用推理时不支持采样参数。这些条目仅补充目录元数据，使用前仍须配置有权限的 Provider 路由并验证上游访问。参见 [GPT-6.1 Sol](https://developers.openai.com/api/docs/models/gpt-6.1-sol)、[GPT-6 Sol](https://developers.openai.com/api/docs/models/gpt-6-sol) 和 [GPT-6 Luna](https://developers.openai.com/api/docs/models/gpt-6-luna) 官方说明。
 
 
 ## 自定义上游请求头
@@ -187,9 +286,11 @@ TokenHub 禁止鉴权头、API Key 与 Cookie 凭据头、转发身份头、`Con
 
 ## 模型路由策略
 
+管理页面统一使用相同的策略名称：Jev 智能路由、固定比例、自适应、质量优先、成本优先、主备顺序和综合评分。
+
 管理控制台按整个对外模型配置一次路由策略。打开模型卡片并选择策略 Tab，当前 Tab 会说明适合场景、实际选择行为、参数含义和具体示例。在该策略下调整各 Provider 显示的参数，然后点击「应用策略」。策略及全部 Provider 参数会原子保存，模型不会处于部分更新的中间状态。
 
-使用固定比例时，直接在各 Provider 旁填写相对权重。例如两个 Provider 分别设置 75 和 25，界面会显示目标占比 75% 和 25%。自适应模式把这些值作为基础权重，再动态调整实际配额；质量、成本和综合平衡模式只展示各自相关的评分参数。这些策略都会把符合条件的 Provider 放入同一个流量池。只有「顺序故障转移」使用 Provider 顺序，可拖动线路设置第一、第二及后续选择。
+使用固定比例时，直接在各 Provider 旁填写相对权重。例如两个 Provider 分别设置 75 和 25，界面会显示目标占比 75% 和 25%。自适应模式把这些值作为基础权重，再动态调整实际配额；质量优先、成本优先和综合评分模式只展示各自相关的评分参数。这些策略都会把符合条件的 Provider 放入同一个流量池。只有「主备顺序」使用 Provider 顺序，可拖动线路设置第一、第二及后续选择。
 
 | 策略 | 行为 |
 | --- | --- |
@@ -206,11 +307,25 @@ Provider 连接信息和项目限制仍按线路配置。编辑单条 Provider �
 
 项目作用域也会影响模型发现：除了模型启用状态和 API Key 模型白名单外，只有调用方 API Key 所属项目至少存在一条已启用且符合项目作用域的路由时，对外模型才会出现在 `GET /v1/models` 中。
 
+### Jev 请求兼容性
+
+Jev 在语义选模前检查请求接口、模型输入／输出能力、上下文预算、参数声明及配置的推理条件。Responses 续接请求也使用同一检查。空的 `supported_parameters` 不再代表支持所有参数：可选模型参数须有显式声明或已配置的能力契约。未知参数仍会被拒绝，除非管理员显式声明支持。
+
+已导入的 Provider 模型可在 metadata 中指定 `request_parameter_profile: openai-chat-responses-v1`，同时明确配置 `endpoints`。该协议配置提供 `include`、`truncation`、`service_tier`、`safety_identifier` 等通用控制字段，并根据工具能力识别工具控制字段。Responses 的 `text.format` 请求结构化格式时，仍要求模型支持结构化输出；采样字段仍需模型声明。`reasoning_effort_options` 和 `reasoning_effort_default` 描述推理档位；`sampling_requires_reasoning_effort` 限制采样条件，`chat_tools_requires_reasoning_effort` 指定 Chat 工具调用所需档位或 `unsupported`。可选的 `request_parameter_denied` 是逗号分隔的显式禁用列表，优先于其他允许规则。协议配置不授予上游账号权限，也不替代上游请求格式校验。
+
+`service_tier`、`safety_identifier`、`prompt_cache_options`、`prompt_cache_retention` 和 `store` 这类与端点无关的协议控制字段在适配器原样转发 OpenAI 请求体、且上游提供入站端点时无需声明即可接受，因为网关自己处理它们，而不是把它们当作模型能力。协议桥接（Anthropic、Gemini）和把请求翻译成私有协议的适配器（订阅工作器）仍以声明的字段集为准，被它们丢弃的字段继续被拒绝；`request_parameter_denied` 仍可显式拒绝。`include`、`truncation`、`max_tool_calls`、`text` 和 `stream_options` 只属于 Responses，仍由协议配置门控，因为旧式桥接可能无法理解。`store` 本就属于 Responses 请求信封、在 `/v1/responses` 上已经免声明，现在在 `/v1/chat/completions` 上也同样免声明，不再因端点不同而行为不一致。
+
+GPT-6 Sol／Luna 系列目录条目已携带这些配置，已导入的库存不会自动重写，未启用协议配置的旧线路保留已有协议桥接行为。即使语义评估器关闭、Jev 使用确定性回退，准入检查仍会执行。升级已有 Jev 线路前，应检查其 Provider 模型并测试代表性请求，尤其要检查参数声明为空的库存。更新已有条目时只调整 metadata，保留其他元数据及已配置价格。重新导入会替换 Provider 模型记录，包括价格和状态，不能当作仅更新元数据的操作。其他供应商应使用已核实的自身声明；仅因接口接收 OpenAI 形状的 JSON，不能推断其支持该协议配置。
+
+管理员可在审计中查看 action 为 `routing.jev_admission` 的候选淘汰事件，其中记录候选或绑定路由、固定原因码及已识别的参数名；未知字段名统一替换为 `unknown`。事件不记录提示词、请求参数值、凭据或完整请求体。原因码包括 `parameter_not_declared`、`sampling_reasoning_conflict` 和 `parameter_endpoint_mismatch`。公开错误仍为 `jev_no_eligible_candidates`（503）或 `jev_previous_route_unavailable`（409），不披露候选库存。`jev_no_eligible_candidates` 响应新增 `details`：`stage` 为 `jev_admission`、`upstream_attempted` 为 `false`，`reasons` 按参数对所有被拒候选聚合，每项包含 `candidate_count`，按参数名排序，超过十项时截断并标记 `truncated: true`；审计事件在逐候选明细旁记录同一份汇总。
+
 ### 作用域路由策略
 
 可在「作用域策略」中为全局网关、项目或 API Key 绑定独立路由策略。TokenHub 按 API Key、项目、全局的顺序解析且只选择一个有效策略。一旦命中更高优先级的绑定，即使该策略已停用、存在冲突或筛选后无合格候选，也会安全拒绝而不会回退到低优先级作用域。每个作用域对象最多绑定一个策略；未绑定的策略定义可以提前准备，不影响流量。
 
 模型访问权先于路由执行。项目和 API Key 均支持 `inherit`（继承）与 `restricted`（限制）模式。限制列表会与所有上层列表取交集，因此 API Key 不能扩大项目权限；`restricted` 且列表为空表示禁止全部模型。为保持兼容，在访问模式上线前创建、且模式与列表均为空的记录仍按继承处理。`GET /v1/models` 使用同一有效访问范围，并要求至少存在一条被有效路由策略允许的路由。
+
+修改已有 Key 的模型权限时，打开「Key 管理」，点击该 Key 行的「编辑」，设置「模型访问模式」。选择 `restricted` 后，在允许列表中填写以逗号分隔的模型名称；留空表示禁止全部模型。选择 `inherit` 可恢复继承项目的有效模型范围。保存会更新原 Key，不会轮换密钥；列表的「模型」列会显示保存后的访问范围。编辑操作要求当前账号拥有该 Key 的管理权限。
 
 作用域策略可约束模型名、Provider、Provider Resource、必需路由标签、资源地域和资源环境，也可覆盖路由算法。路由标签在模型路由上配置，地域与环境在 Provider Resource 上配置。已有的路由项目作用域会与这些约束取交集。流量分配、会话/缓存亲和、半开恢复和故障转移都在筛选之后运行，不会把已排除路由重新加回候选池。因此内部模型专属策略会安全失败，而不会静默跨界到外部 Provider。
 
@@ -258,6 +373,16 @@ Provider 连接信息和项目限制仍按线路配置。编辑单条 Provider �
 
 「请求日志」中的每条记录会显示 Token 总量和对外计费金额。拥有全局运维可见权限的管理员还可以在详情面板查看根据命中 Provider 模型计算的真实成本；其他用户不会收到该成本字段。详情面板会在上游返回数据时保留完整计费明细，包括缓存读、缓存写和音频输入 Token，以及推理、音频、接受预测和拒绝预测输出 Token；Provider 未返回的字段显示为 0。输入和输出总量已经包含对应明细，不能再次相加，否则会重复计算。
 
+## 调用方取消
+
+确认的调用方断开会在请求及其已调用的路由尝试中记录为 `499/request_cancelled`。分类要求原始调用方上下文已取消，并且错误来自取消或可识别的连接断开。内部取消、协调租约丢失、带类型的供应商或护栏失败以及超时仍属于需要处理的错误。成功完成后发生的调用方取消不会改变成功结果。取消不会触发供应商故障转移或推理强度重试，也不会惩罚或恢复供应商熔断器。已提交的 SSE 响应保留原有 HTTP 状态；记录的 499 不会替换该响应，也不会追加成功结束标记。
+
+只有精确的 `499/request_cancelled` 组合会从请求日志的错误视图以及运营用量、API Key 和用量报表的错误总数中排除。这些请求仍计入总流量、延迟、Token 和费用统计，但不计为成功。在 **请求日志 > 全部** 中搜索 `request_cancelled` 可查看这些请求；搜索 `499` 还会包含其他仍计为错误的 499 结果。历史记录不会被改写。仅保留适配器已报告的用量，不会估算上游用量帧到达之前消耗的 Token。
+
+使用 `sum(tokenhub_gateway_requests_total{status_code="499",error_code="request_cancelled"})` 统计取消数量，或使用 `sum(rate(tokenhub_gateway_requests_total{status_code="499",error_code="request_cancelled"}[5m]))` 查看取消速率。请求和尝试指标保留这些结果，已输出字节的取消流会增加 `tokenhub_gateway_stream_interruptions_total{error_code="request_cancelled"}`。根追踪和尝试追踪保留状态与错误码，但观察级别和 OpenTelemetry 状态不标记为错误。
+
+版本化 Token 费用分析 API 保持现有的 `success`/`error` 契约：取消请求在该导出及其相关指标中仍归为 `error`。这一点与运营失败总数不同，且不会新增导出状态。现有 Responses 作业取消和工作进程丢失的状态转换保持不变；`response_cancelled_worker_lost` 仍属于运营错误。
+
 ## 指标
 
 TokenHub 可以在 `GET /metrics` 暴露 Prometheus 指标。该功能默认关闭，需设置 `TOKENHUB_METRICS_ENABLED=true` 才会启用；关闭时不采集任何数据，端点返回 404。该端点始终需要鉴权：指标会泄露模型名、Provider 和资源标识以及花费，因此不允许匿名访问。请使用 `Authorization: Bearer <token>`，令牌取自 `TOKENHUB_METRICS_TOKEN`；该变量为空时回落到管理员令牌。建议配置独立令牌，避免把管理员凭据放进 Prometheus 抓取配置。通过查询参数传令牌会被拒绝，因为它会被记进访问日志。
@@ -271,7 +396,7 @@ TokenHub 可以在 `GET /metrics` 暴露 Prometheus 指标。该功能默认关�
 | `tokenhub_gateway_routed_requests_total` | counter | 至少发起过一次候选尝试的逻辑请求数——失败转移深度比率的尝试承载分母。其 `provider_type` 标签为最后一个尝试的候选；跨 Provider 失败转移时，请按 `model` 而非 `provider_type` 聚合深度比率。 |
 | `tokenhub_gateway_overhead_seconds` | histogram | 网关自身开销的近似值：端到端耗时减去被调用尝试耗时之和，负值截断为 0。已在路由阶段被接纳、但在任何尝试前失败的请求，其开销计为完整端到端耗时。图像作业的端到端耗时包含队列等待，因此其开销为上限估计。 |
 | `tokenhub_gateway_time_to_first_byte_seconds` | histogram | 流式请求的客户端体感首字节延迟，从本地受理参考点开始计算，因此包含失败转移重试时间。空 body 的 200 响应会在流结束时记录首字节。 |
-| `tokenhub_gateway_stream_interruptions_total` | counter | 首字节写出后失败的流式请求。`error_code` 为最终分类的错误码：上游 HTTP 级失败保留其错误码，传输级失败与客户端断开均归一为 `internal_error`。 |
+| `tokenhub_gateway_stream_interruptions_total` | counter | 首字节写出后失败的流式请求。`error_code` 为最终分类的错误码：上游 HTTP 级失败保留其错误码，确认的调用方取消使用 `request_cancelled`，其他传输级失败归一为 `internal_error`。 |
 | `tokenhub_gateway_requests_in_flight` | gauge | 正在处理的模型 API 请求数，不含管理后台流量和抓取请求。 |
 | `tokenhub_gateway_tokens_total` | counter | 按类型统计的 Token：`prompt`、`completion`、`cached`、`cache_write`、`reasoning`。 |
 | `tokenhub_gateway_cost_usd_total` | counter | 使用模型目录价格计算的统一对外计费估算；Provider 真实成本只保留在有权限的请求审计中，不进入该指标。 |
@@ -391,6 +516,8 @@ Token 用量与成本只挂在 generation span 上，绝不挂在根 span 上。
 
 其他 OAuth 身份源不能仅凭邮箱认领已绑定账号；该账号只能通过配置的集成托管 OIDC 身份源或本地密码登录。管理员 OAuth 登录完成时，重定向 URL 不会携带管理员会话 Token。TokenHub 只向控制台返回短时、单次使用的 code；控制台完成一次交换后，仅在当前浏览器标签页保留得到的会话。刷新该标签页仍会保持登录；关闭标签页后需要重新登录。
 
+OAuth 登录失败时，登录页会保留错误提示，可在同一标签页重新发起登录。已知错误码用于区分身份源授权（`provider_error`）、Token 交换（`token_exchange_failed`）、用户信息读取（`userinfo_failed`）或用户同步（`user_sync_failed`）阶段。对接 Keycloak 等 OIDC 身份源时，请检查登记的公网回调地址、客户端凭据，以及稳定用户标识和邮箱的 Claim 映射。邮箱明确标记为 `email_verified: false` 时会拒绝登录；部分已支持的企业身份源可在未提供邮箱时，根据稳定的用户 Subject 派生内部邮箱。请求支持时只分享错误码和脱敏配置，不要提供 Token、授权码或 Client Secret。
+
 身份源 Client Secret 与通知渠道敏感字段（包括 Webhook URL、SMTP 密码、Bot Token、签名密钥和 Access Token）在管理 API 响应和 CSV 导出中始终以掩码展示，并在审计快照中脱敏。告警投递输出不会暴露包含凭据的完整 URL：URL 目标只保留 scheme 和 host，路径、query 以及错误文本中匹配到的凭据都会被掩码；该规则同样覆盖告警投递 CSV 导出和投递审计快照。
 
 更新身份源或通知渠道时，空字符串、掩码 `********`、`••••••••` 或 `[redacted]` 都表示“保留已存储的 Secret”。只有发送 JSON `null` 才会显式清空 Secret。清空通知渠道 Secret 时，还会一并删除相关别名，例如 `url` / `webhook_url`、`smtp_password` / `password`，以及当前渠道对应的 Token 或 Secret 别名。只有平台管理员可以新增、修改或删除身份源；安全管理员只能读取已掩码的配置。
@@ -403,6 +530,16 @@ Token 用量与成本只挂在 generation span 上，绝不挂在根 span 上。
 
 内部邮箱以 `<provider>.tokenhub.local` 结尾，只用于账号标识，不是可投递邮箱。在新登录链路完整验证前，请保留一个可控的密码管理员账号。
 
+## 测试通知渠道
+
+在**健康与告警 → 通知渠道**中保存渠道后，点击该行的**发送测试通知**。TokenHub 使用已保存的目标与凭据，向 SMTP 收件人或配置的 Webhook／机器人发送一条明确标记的测试消息，不使用表单中尚未保存的修改。已禁用的渠道也可以测试，且不会被启用。
+
+控制台显示投递成功或脱敏后的失败原因。即使 HTTP 状态为 200，钉钉、飞书和企业微信也必须明确返回值为零的成功码；业务错误、结果码缺失或无效、HTTP 响应不完整或读取失败均判定为失败。需要校验业务结果的机器人响应正文超过 4096 字节时会判定失败，普通 Webhook 响应正文不受此校验大小限制。成功仅表示 SMTP 服务器或目标 API 已接受请求；请到目标收件箱／渠道确认接收，邮件还应检查垃圾邮件过滤。每次投递尝试都会写入**告警投递**及审计日志，不会创建正式告警。仅平台管理员和安全管理员可以测试。
+
+通知投递不跟随 HTTP 重定向，请直接配置最终目标 URL。SMTP 服务器在 DATA 结束后接受邮件即视为投递成功，之后 QUIT 失败或超时不会改变结果。这些接收判定规则同时适用于测试和正式通知。
+
+API：`POST /api/admin/resources/notification-channels/{channel_id}/test`，使用管理员认证，无需请求体。返回 `AlertDelivery`，请检查 `status`（`success` 或 `failed`）和 `error`：即使目标拒绝投递，已完成的尝试仍返回 HTTP 200。SMTP 和 HTTP 投递均设有网络超时。响应、记录与审计中的已存储凭据以及 URL 路径／查询参数继续脱敏。密码重置邮件和用户导入中的 SMTP 错误也会先脱敏，再返回或写入审计记录。
+
 ## 邮件通知渠道
 
 类型为 `email` 的通知渠道通过 SMTP 投递。默认情况下 TokenHub 使用明文连接，并按服务器通告的能力升级到 STARTTLS（通常为 587 端口）。如果邮件服务器只在隐式 TLS 端口（如 465）上提供 SMTP，请将渠道字段 `smtp_encryption` 设置为 `ssl`、`tls`、`smtps` 或 `implicit`，以便从第一个字节开始即以 TLS 建立连接。渠道的其他标准字段（`smtp_host`、`smtp_port`、`smtp_username`、`smtp_password`、`smtp_from`、`email_to`）保持不变。
@@ -411,4 +548,4 @@ Token 用量与成本只挂在 generation span 上，绝不挂在根 span 上。
 
 ## 截图
 
-![Routing policies](../assets/screenshots/routes-en.png)
+![Routing policies](../assets/screenshots/admin-management/routes.png)

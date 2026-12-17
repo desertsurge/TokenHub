@@ -6,6 +6,8 @@ TokenHub is designed for private deployment with a Go backend, a Next.js admin c
 
 The runtime image copies the prepared release bundle once with its final ownership. Container bundles keep `bin/node` as an absolute link to `/usr/local/bin/node`, so installing them under `/opt/tokenhub/releases/<version>` reuses the base image runtime. The build identity includes the linked Node bytes, allowing runtime upgrades to activate a new bundle without changing the application version. Frontend standalone assets, catalogs, plugin permissions, and managed upgrades retain their existing layout.
 
+For subscription accounts, see [Subscription and Account Providers](subscription-providers.md) for Node and Claude CLI dependencies, remote OAuth callbacks, and same-instance session requirements.
+
 ## Database Selection
 
 TokenHub supports two database backends:
@@ -92,6 +94,10 @@ docker compose --env-file deploy/.env \
 All replicas must use the same `TOKENHUB_SECRET_KEY`. Size `TOKENHUB_DB_MAX_OPEN_CONNS` per replica so the combined pool remains below the PostgreSQL connection limit. Never share a SQLite file between backend replicas.
 
 Run the real two-instance PostgreSQL E2E suite with `./deploy/test-multi-instance.sh`.
+
+### Kubernetes (Helm)
+
+Kubernetes clusters use the Helm chart at `deploy/helm/tokenhub`. Every pod runs both processes in one container, pairs with a managed PostgreSQL service in production (a built-in subchart is available for quick testing), and is stateless by default: runtime-installed plugin packages are removed on pod replacement unless they are baked into the image. Optional PodMonitor and ExternalSecret support requires the matching operator CRDs. See [Kubernetes Deployment](kubernetes.md) for install steps, routing, and upgrade behavior.
 
 ## Native Release with systemd
 
@@ -182,11 +188,24 @@ Review `deploy/.env` before starting:
 - `TOKENHUB_IMAGE_TAG`: Managed TokenHub image tag. Default: `latest`.
 - `TOKENHUB_PUBLIC_BASE_URL`: Public backend URL shown to users.
 - `TOKENHUB_OAUTH_CA_CERT_FILE`: Optional PEM CA bundle mounted into the backend for private or self-signed OIDC HTTPS endpoints. Certificate verification remains enabled.
+- `TOKENHUB_FRONTEND_BASE_PATH`: Build-time console URL prefix. Next.js compiles it into the bundle, so rebuild the frontend image after changing it.
 - `TOKENHUB_API_BASE_URL`: Backend URL used by the browser admin console. The frontend server reads it at runtime. The deprecated `NEXT_PUBLIC_API_BASE_URL` remains a fallback for one compatibility cycle.
 - `TOKENHUB_BACKEND_PORT`: Host port for the backend. Default: `8080`.
 - `TOKENHUB_FRONTEND_PORT`: Host port for the admin console. Default: `3000`.
 - `TOKENHUB_BACKEND_REPLICAS`: Backend replica count for remote PostgreSQL Compose. Default: `2`.
 - `TOKENHUB_FRONTEND_REPLICAS`: Frontend replica count for remote PostgreSQL Compose. Default: `2`.
+
+### Console under a shared-origin subpath
+
+A reverse proxy can expose the console and the backend API under prefixes of one hostname. `TOKENHUB_PUBLIC_BASE_URL`, `TOKENHUB_API_BASE_URL`, and `TOKENHUB_CORS_ALLOWED_ORIGINS` must agree on that layout:
+
+- Build the frontend image with `TOKENHUB_FRONTEND_BASE_PATH=/gateway/tokenhub`.
+- Set `TOKENHUB_API_BASE_URL=/gateway/tokenhub-api` for the frontend runtime. A relative value keeps browser requests on the current origin.
+- Set `TOKENHUB_PUBLIC_BASE_URL=https://console.example.com/gateway/tokenhub-api` for the backend and `TOKENHUB_CORS_ALLOWED_ORIGINS=https://console.example.com`. CORS matches origins, which never include a path.
+- Register `https://console.example.com/gateway/tokenhub-api/api/admin/auth/oauth/callback` with the identity provider.
+- Route both prefixes to their services, but treat the two rules differently. Strip `/gateway/tokenhub-api` before forwarding to the backend. Forward `/gateway/tokenhub` to Next.js with that prefix intact, because the bundle was built with it: stripping it turns the console root into `/`, whose redirect back to the base path loops, and prefixed assets no longer match. For example, `proxy_pass http://frontend:3000;` without a trailing slash keeps `/gateway/tokenhub/` as the upstream URI. Do not rewrite the OAuth callback cookie path; the backend derives it from the configured redirect URI.
+
+This layout means other applications on the same origin share the browser security boundary: a sibling application's script can read same-origin storage in the same tab. Use a separate hostname when that trust is not acceptable. Compose build arguments only affect local builds, so changing the variable at runtime cannot change a prebuilt image. With `./start.sh`, export the variable or put it in the frontend environment file before Next.js starts.
 
 The backend serves the public gateway API reference at `/docs` and the machine-readable OpenAPI 3.1 contract at `/openapi.json` and `/openapi.yaml`. The document server URL is derived from `TOKENHUB_PUBLIC_BASE_URL` when set, otherwise from the current request origin. Keep `TOKENHUB_PUBLIC_BASE_URL` aligned with the browser-facing backend origin when the service is behind a reverse proxy.
 
@@ -349,6 +368,19 @@ Integration-managed key payloads optionally include `configured_status`, the sto
 Existing Responses and image jobs retain their original project and API key identity after a rebind. Responses reads and cancellation, and image reads across projects, require the original key and recheck that project's tenant, organization, principal and membership state. Image reads within the original project retain their existing project-sharing behavior. Responses reads and cancellation retain the original project's active model, eligible route and routing policy visibility checks. Archiving only the new project does not block jobs that remain authorized in their original project. Workers validate the raw key status, expiry, IP rules and original model scope before execution; queued Responses also apply the original project's quota and budget policies during admission. Usage and request logs settle against the original project while the same key's cumulative quota continues across project changes.
 
 Local rebind verification covers SQLite transactions and concurrency. PostgreSQL uses the existing tenant and API key advisory locks together with row locks, but a live PostgreSQL deployment with multiple replicas has not been acceptance-tested for this change; validate that environment before production rollout.
+### Memory budgets for the bundled application
+
+The default SQLite and local PostgreSQL Compose files cap the combined backend/frontend application container at 4 GiB. `TOKENHUB_CONTAINER_MEMORY_LIMIT=4g` sets both `mem_limit` and `memswap_limit`, disabling container swap. `GOMEMLIMIT=2GiB` gives the Go runtime a lower soft target, leaving room for SQLite/cgo allocations, Next.js, and page cache charged to the container. Go can exceed its soft target; it is not an RSS limit. Reaching the container limit can terminate the application and interrupt requests. These limits contain resource growth; they do not establish the cause of an earlier outage or guarantee availability under overload.
+
+Adjust both values in `deploy/.env` to the host and workload, reserving memory for the OS and other services (including a local PostgreSQL server). Keep the Go target below the container limit; reducing only the container limit can cause avoidable restarts. Apply changes by recreating the application container with the original Compose file, for example:
+
+```bash
+docker compose --env-file deploy/.env -f deploy/docker-compose.yml up -d tokenhub-backend
+docker inspect --format 'memory={{.HostConfig.Memory}} memory_swap={{.HostConfig.MemorySwap}} oom_killed={{.State.OOMKilled}} restarts={{.RestartCount}}' tokenhub-backend
+```
+
+`./start.sh` also defaults the backend to `GOMEMLIMIT=2GiB`; override it in the launching shell, for example `GOMEMLIMIT=1GiB ./start.sh`. Go reads this setting before application `.env` loading, so placing it only in `backend/.env` does not configure the runtime. Direct/native launches need an exported `GOMEMLIMIT` or service environment and their own OS memory limit. The remote PostgreSQL multi-instance Compose file and Helm deployments require their own per-service resource budgets; these bundled-container defaults do not apply to them.
+
 ## Running the Production Build Locally (without Docker)
 
 `deploy/local/run-local.sh` runs the backend and the console on your own machine from a production build, with no Docker, no root and no systemd. This is a development aid, not a deployment method: to install TokenHub on a server, use [Native Release with systemd](#native-release-with-systemd) or [Docker Compose](#docker-compose).
@@ -367,7 +399,7 @@ This runs the **production** build — the same standalone bundle a deployment r
 
 With `-d` the services detach from the launching shell and keep running after it exits — and after the terminal closes — but not across a reboot; use a real installation for that. Both modes write pid files, so `status` and `stop` also work on a foreground instance. `stop` verifies that the recorded pid still belongs to this instance before signalling it, so a recycled pid is never killed by mistake, and both ports are claimed before anything starts so the script cannot report success against an unrelated service already listening.
 
-Requires Go (the version in `backend/go.mod`), Node 22 or newer, npm and a C compiler, because the backend links SQLite through cgo.
+Requires Go (the version in `backend/go.mod`), Node 22.23.1 or newer (pinned in `.nvmrc`), npm and a C compiler, because the backend links SQLite through cgo. The bundled subscription adapters also use Node; Docker images and native Release packages already include it. Native services put the bundled Node on the backend process PATH. Running the backend binary separately requires a compatible `node` on PATH; no Magpie service or runtime npm installation is required.
 
 Verified on Linux. macOS lacks `setsid`, so the script falls back to walking the process tree when stopping; that path is implemented but untested on macOS.
 
@@ -412,6 +444,8 @@ Options: `--rebuild`, `--reset` to drop the local database, `--backend-port N`, 
 | `TOKENHUB_SQLITE_BACKUP_DIR` | `/app/data/backups` | Backup output directory |
 | `TOKENHUB_MODEL_CATALOG_FILE` | `/opt/tokenhub/current/catalog/model-catalog.yaml` | Standard model catalog file in managed deployments |
 | `TOKENHUB_PROVIDER_CATALOG_FILE` | `/opt/tokenhub/current/catalog/provider-catalog.json` | Provider templates and candidate-model catalog file in managed deployments |
+| `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` | `https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json` | Public catalog fetched by explicit syncs and the daily background refresh; leave empty to serve only the bundled catalog |
+| `TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS` | `86400` | Seconds between scheduled public-catalog syncs; `0` disables the scheduler |
 | `TOKENHUB_PLUGIN_DIR` | `/app/plugins` | Persistent plugin package directory scanned at startup and reloaded after plugin lifecycle operations; multi-instance deployments must coordinate the same package version across replicas |
 | `TOKENHUB_PLUGIN_MARKETPLACE_URL` | empty | HTTPS plugin-marketplace index URL used by the admin console to browse plugin listings; online indexes are discovery-only until verified |
 | `TOKENHUB_SEED_DEMO` | `false` | Whether to seed demo data |
@@ -431,8 +465,10 @@ Options: `--rebuild`, `--reset` to drop the local database, `--backend-port N`, 
 | `TOKENHUB_UPSTREAM_NON_STREAM_TIMEOUT_SECONDS` | `120` | Total time limit for one non-streaming upstream request |
 | `TOKENHUB_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS` | `300` | Streaming calls have no total limit; this bounds waiting for response headers and how long the stream may then stay silent. The budget restarts on every byte received |
 | `TOKENHUB_MAX_JSON_REQUEST_BYTES` | `8388608` (8 MiB) | Maximum JSON request body for `/v1` endpoints. Accepts a raw byte count or a binary suffix (`8m`, `8mib`, `512k`). Values above 512 MiB are clamped |
-| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432` (32 MiB) | Higher body limit for multimodal chat endpoints (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`, playground). Set your reverse proxy's `client_max_body_size` at least this large |
-| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | Only the bundled multi-instance nginx load balancer reads this. It is nginx size syntax (`32m`, `512k`), not the backend byte format, and must be at least as large as `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` |
+| `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` | `33554432` (32 MiB) | Higher body limit for multimodal chat endpoints (`/v1/chat/completions`, `/v1/responses`, `/v1/messages`, playground). `/v1/responses` is read up to 128 MiB, or this value when it is larger, and never above 512 MiB. OpenAI and Azure routes still reject a forwarded body above this value after dropping items already stored upstream. ChatGPT subscription and Codex subscription routes forward the full transcript up to that read size instead, because those APIs reject `store: true`. A failover set that includes any other provider keeps this limit. Set the reverse proxy `client_max_body_size` at least as large as the read size. The bundled nginx value stays `32m` until `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` is raised |
+| `TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE` | `32m` | Only the bundled multi-instance nginx load balancer reads this. It is nginx size syntax (`32m`, `512k`), not the backend byte format. Keep it at least as large as the `/v1/responses` read (128 MiB by default, or `TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES` when that is larger). The `32m` default rejects a larger body before it reaches TokenHub |
+| `TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` | `256` | Largest request body, in KiB, the audit snapshot path will render and redact. Bodies above it are recorded as `{"omitted":"payload_exceeds_audit_limit","scan_kb":256,"adjust":"TOKENHUB_AUDIT_PAYLOAD_SCAN_KB"}`. The default covers coding-agent requests, whose tool schemas and history usually exceed 64 KiB. Raise it further for oversized multimodal bodies; the ceiling is 4096. After a release with this feature is installed, rolling back to the previous release needs a bridge release of that release that knows schema version 21: a direct binary downgrade refuses to start with `unknown_applied_version (version 21)`, and the managed-rollback preflight reports the database state as incompatible. |
+| `TOKENHUB_AUDIT_PAYLOAD_MAX_KB` | `64` | Inline preview size, in KiB, for the request and response snapshot columns. Snapshots larger than the preview are stored once as content-addressed chunks and reassembled when you open the request detail, so this cap bounds row size without losing the replay. Values above `TOKENHUB_AUDIT_PAYLOAD_SCAN_KB` fold back to it |
 | `TOKENHUB_IN_FLIGHT_LEASE_TTL_SECONDS` | `300` | Expiry and renewal basis for cluster-wide concurrency leases |
 | `TOKENHUB_CLUSTER_LOCK_TTL_SECONDS` | `180` | Expiry and renewal basis for cluster coordination locks |
 | `TOKENHUB_BILLING_REDIS_URL` | empty | Optional Redis URL for high-concurrency billing admission. When set, Redis handles minute RPM/TPM reservations and API Key/user concurrency leases; the database remains the durable billing ledger |
@@ -513,6 +549,26 @@ Recommended production setup:
 - Rotate old backups according to your retention policy.
 - Keep provider credentials and admin tokens in a secret manager or protected environment variables.
 
+### Diagnosing SQLite latency and memory pressure
+
+File-backed SQLite in WAL mode uses one primary connection for writes, two query-only connections for settings, authentication/session validation and routing reads, and one query-only analytics connection. File-backed WAL read pools use private SQLite caches even if the primary DSN requests `cache=shared`, avoiding shared-cache table locks. Usage aggregation cannot occupy the critical read pool, and readers can proceed alongside a WAL writer. These are bounded pools, not a guarantee of sub-second responses: login session creation, quota/accounting, and audit persistence still need durable writes, and all pools share the same disk. Private in-memory SQLite shares its sole connection with analytics; named shared-memory stores keep a separate analytics pool. For `vfs=memdb`, `file:local?vfs=memdb` is private and `file:/shared?vfs=memdb` shares a named database; neither uses WAL. PostgreSQL retains its configured pool behavior.
+
+The administrative database status response exposes `pools` statistics for `primary`, `read`, and `analytics`, including `max_open_connections`, `open_connections`, `in_use`, `idle`, `wait_count`, and cumulative `wait_duration_ms`. `sqlite_files` reports `database_bytes`, `wal_bytes`, and `shm_bytes` from filesystem metadata without running a checkpoint. Database ping failure logs identify the pool with `pool=<name>`.
+
+Daily usage and the UTC timeseries aggregate within their indexed time windows in SQL instead of loading historical usage records into Go. Breakdown dimensions share one database snapshot, preserving consistent totals while requests are being recorded. Usage requests have a 10-second deadline covering metadata loading and database queries. The overview summary and breakdowns without a date range normally read the historical projection after online backfill. The separate `/api/admin/usage/summary` endpoint retains its existing all-history SQL aggregates, and date-range reports and timeseries retain their range-scoped SQL queries. The SQLite numeric-safety fallback also reads source history. Performance follows the selected scope and data distribution. Projection, cache, and rollout details appear in [Admin Overview and Alert History](development/admin-overview.md). An additive schema migration installs composite usage indexes. On a large existing database, plan a migration window with sufficient disk space and I/O capacity for the first startup after upgrading, as index creation must read existing rows.
+
+Record timestamps and compare the same time window before restarting, if the host is still responsive:
+
+- Capture `docker stats --no-stream tokenhub-backend`, the targeted `docker inspect` command above, host available memory, and disk utilization/latency. On Linux, `vmstat 1 10` and `iostat -xz 1 10` help separate CPU load, paging, and I/O wait. Check kernel OOM events and cgroup `memory.events` as well as Docker's OOM flag; a high RSS or a 502 alone does not prove an OOM kill.
+- Compare `/livez` with `/readyz` (or compatible `/healthz`). A responsive liveness endpoint with failed readiness can indicate a database or schema-readiness problem. Preserve database ping diagnostics: `in_use` and `idle` describe the pool, while `wait_count` and `wait_duration` are cumulative counters since that pool opened. Compare their deltas over a measured interval; `wait_duration` is not one request's latency, and a ping timeout alone does not distinguish connection waiting from slow storage.
+- If protected Prometheus metrics are already enabled, compare `go_memstats_heap_alloc_bytes` with `process_resident_memory_bytes` and container memory. SQLite/cgo, the frontend, and filesystem cache can grow independently of the Go heap. Also record request concurrency, request sizes, usage-query time windows, database/WAL sizes, and disk free space. Keep credentials and payload content out of incident reports.
+
+Stored request and response audit snapshots are each limited to 8 KiB, including any truncation marker, with UTF-8 boundaries and redaction preserved. Very large or complex payloads are omitted before making full serialization/redaction copies and carry an omission marker plus the truncated flag. Trace payload capture uses the same bounded snapshots. This reduces per-request audit work; it does not remove existing large snapshots or cap total database size. Configure request-payload retention in gateway settings and monitor database growth separately.
+
+For WAL maintenance, use SQLite's backup API or TokenHub's backup feature before making changes; copying only an active `.db` file can lose committed WAL data. A long-lived reader or sustained traffic can prevent a checkpoint from completing. A large WAL is a diagnostic signal, not proof of corruption or a single root cause. Never delete `-wal` or `-shm` files manually.
+
+Schedule a maintenance window, drain requests, stop every process that opens the database, and use a SQLite CLI with access to the persistent volume. Run `PRAGMA wal_checkpoint(TRUNCATE);` against the database and inspect its busy/log/checkpointed result; a busy result means the checkpoint did not complete, so investigate remaining connections instead of repeatedly forcing it. `VACUUM` is optional offline space reclamation after retention cleanup: it rewrites the database, needs exclusive access and substantial temporary free disk space (potentially up to twice the database size). It is not a routine live-load remedy. Restart the application and verify readiness and a small usage query afterward.
+
 ## Catalog Files
 
 Published managed images and native archives include matching copies of `data/model-catalog.yaml` and `data/provider-catalog.json`. They are activated with the rest of the release under `/opt/tokenhub/current/catalog/`, so the backend binary and both catalogs always come from the same version. Backend startup reads the vendored Provider catalog locally and does not depend on network access. An explicit administrator Provider-catalog refresh fetches the complete `PublicProviderConf` catalog from `https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json`; a failed or incomplete response falls back to the configured local `provider-catalog.json`.
@@ -527,7 +583,7 @@ After editing the configured catalog file, restart the backend or choose **Setti
 
 The custom mount intentionally overrides the image catalog and is therefore managed separately from `TOKENHUB_IMAGE_TAG`. After updating that file, restart the backend container or run the settings synchronization action, and confirm that the operation completes without a model-catalog error.
 
-`data/model-catalog.yaml` provides tracked reference metadata; it is not a route allowlist and does not publish models. `data/provider-catalog.json` provides Provider templates and the upstream models that can be selected during Provider setup. Importing a selection creates persisted Provider-model inventory only. External models and their unified client-facing prices are created separately in Model Directory, then mapped to imported Provider models under Routing Policies. `GET /v1/models` lists only active external models with at least one active route, filtered by the API Key model allowlist when configured. `TOKENHUB_PLUGIN_DIR` points at the persistent plugin package directory scanned during backend startup. In Docker Compose deployments the directory is backed by the `tokenhub-plugins` volume, so package state survives image upgrades. The container entrypoint validates `TOKENHUB_PLUGIN_DIR` as an absolute non-root path and creates it with ownership for the runtime `node` user before dropping root privileges, including on fresh volumes. `TOKENHUB_PLUGIN_MARKETPLACE_URL` can point at a HTTPS JSON index of plugin descriptors so the admin console can browse listings; online indexes are discovery-only until their detached signature and revocation feed are verified, while offline mirrors can be used as installation sources. To use a custom Provider catalog for startup and refresh fallback, set `TOKENHUB_PROVIDER_CATALOG_FILE` to a local JSON file using the same `providers` structure.
+`data/model-catalog.yaml` provides tracked reference metadata; it is not a route allowlist and does not publish models. `data/provider-catalog.json` provides Provider templates and the upstream models that can be selected during Provider setup. Importing a selection creates persisted Provider-model inventory only. External models and their unified client-facing prices are created separately in Model Directory, then mapped to imported Provider models under Routing Policies. `GET /v1/models` lists only active external models with at least one active route, filtered by the API Key model allowlist when configured. `TOKENHUB_PLUGIN_DIR` points at the persistent plugin package directory scanned during backend startup. In Docker Compose deployments the directory is backed by the `tokenhub-plugins` volume, so package state survives image upgrades. The container entrypoint validates `TOKENHUB_PLUGIN_DIR` as an absolute non-root path and creates it with ownership for the runtime `node` user before dropping root privileges, including on fresh volumes. `TOKENHUB_PLUGIN_MARKETPLACE_URL` can point at a HTTPS JSON index of plugin descriptors so the admin console can browse listings; online indexes are discovery-only until their detached signature and revocation feed are verified, while offline mirrors can be used as installation sources. To use a custom Provider catalog for startup and refresh fallback, set `TOKENHUB_PROVIDER_CATALOG_FILE` to a local JSON file using the same `providers` structure. The admin action "Sync provider catalog" and the daily scheduler refresh the public catalog through `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL`; the fetched snapshot is stored locally and reused for `24-hour`-windowed refreshes, so catalog reads never require the upstream to be reachable. Set `TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL` to an empty value for air-gapped deployments that must serve only the bundled catalog.
 
 ### Connecting to Kronk
 
@@ -556,4 +612,5 @@ See [Jev semantic routing](semantic-routing.md) for rollout, request eligibility
 | `TOKENHUB_SEMANTIC_ROUTING_PROJECTS` | empty | Exact project IDs allowed to send user text, comma-separated; empty denies all. |
 | `TOKENHUB_TYPESAFE_API_KEY` | empty | Server-only TypeSafe credential. |
 | `TOKENHUB_TYPESAFE_MODEL` | `jev-1.13.0` | Concrete evaluator model version. |
+| `TOKENHUB_TYPESAFE_BASE_URL` | `https://api.typesafe.ai/v1` | Decision API root; the evaluator requests `<base>/systemone`. Point it at an internal System One compatible classifier when the deployment cannot reach public hosts. |
 | `TOKENHUB_SEMANTIC_ROUTING_TIMEOUT_MS` | `1000` | Catalog lookup and evaluation timeout, 1–10000 ms. |

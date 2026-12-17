@@ -128,8 +128,11 @@ func (s *Server) asyncJobAccessible(key APIKey, projectID, keyID, attributedUser
 }
 
 func (s *Server) authorizeImageJobRead(r *http.Request, key APIKey, job ImageJob) error {
-	// Preserve existing project-shared image reads. Cross-project recovery after
-	// a rebind is restricted to the original key and its original authorization.
+	if key.ID != job.APIKeyID && !s.sameManagedImageJobPrincipal(key, job.APIKeyID) {
+		return NewHTTPError(http.StatusNotFound, "image_job_not_found", "Image job not found")
+	}
+	// Native keys are private to the creator; managed aliases for the same user
+	// may share within a project. Cross-project recovery requires the original key.
 	if key.ProjectID == job.ProjectID {
 		project, _, err := s.authenticate(r)
 		if err != nil || project.ID == job.ProjectID {
@@ -140,6 +143,15 @@ func (s *Server) authorizeImageJobRead(r *http.Request, key APIKey, job ImageJob
 		return nil
 	}
 	return NewHTTPError(http.StatusNotFound, "image_job_not_found", "Image job not found")
+}
+
+func (s *Server) sameManagedImageJobPrincipal(key APIKey, creatorID string) bool {
+	if key.ManagedBy != gatewayModelAccessKeyManagedBy || key.PrincipalType != "user" || key.TenantExternalID == "" || key.PrincipalExternalID == "" {
+		return false
+	}
+	creator, ok := s.store.GetAPIKey(creatorID)
+	return ok && creator.ManagedBy == gatewayModelAccessKeyManagedBy && creator.PrincipalType == "user" &&
+		creator.TenantExternalID == key.TenantExternalID && creator.PrincipalExternalID == key.PrincipalExternalID
 }
 
 func (s *GormStore) ResponseJobModelAccessible(job ResponseJob, clientIP string) bool {

@@ -134,8 +134,14 @@ func TestGatewaySchemaHistoryRemainsForwardCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade historical ledger: %v", err)
 	}
-	if len(result.Applied) != 4 || result.Applied[0].Version != 15 || result.Applied[1].Version != 16 || result.Applied[2].Version != 17 || result.Applied[3].Version != 18 {
-		t.Fatalf("applied migrations = %+v, want versions 15 through 18", result.Applied)
+	wantVersions := []int64{15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 30, 31, 32, 33}
+	if len(result.Applied) != len(wantVersions) {
+		t.Fatalf("applied migrations = %+v, want versions %v", result.Applied, wantVersions)
+	}
+	for i, version := range wantVersions {
+		if result.Applied[i].Version != version {
+			t.Fatalf("applied migration %d = %d, want %d", i, result.Applied[i].Version, version)
+		}
 	}
 	var indexCount int
 	if err := db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'idx_usage_records_project_created'").Scan(&indexCount); err != nil {

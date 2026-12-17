@@ -1,19 +1,12 @@
-import type { UsageDaily } from "../../features/admin/core/types";
 import type { UserQuotaSnapshot } from "../../features/admin/core/quota-types";
 import { test, expect, capture } from "./harness";
 import { user } from "./fixtures/shell";
+import { installUsageFixtures } from "./fixtures/global-usage";
 import type { MockAPI } from "./network";
 
 function setupUsage(api: MockAPI) {
+  installUsageFixtures(api);
   const counter = { requests: 0, prompt_tokens: 0, completion_tokens: 0, total_tokens: 0, cost_usd: 0 };
-  const daily: UsageDaily = {
-    timezone: "UTC",
-    date: "2026-09-07",
-    window_start: "2026-09-07T00:00:00.000Z",
-    window_end: "2026-09-08T00:00:00.000Z",
-    summary: { request_count: 25, input_tokens: 240, cached_input_tokens: 0, output_tokens: 160, total_tokens: 400, estimated_cost_usd: 2.5, errors: 0 },
-    breakdown: { projects: [], models: [], members: [], providers: [], provider_resources: [], cost_centers: [], api_keys: [] },
-  };
   const quota: UserQuotaSnapshot = {
     user_id: user.id,
     tenant_id: "tenant-a",
@@ -29,10 +22,8 @@ function setupUsage(api: MockAPI) {
     },
   };
 
-  api.respond("GET", "/api/admin/api-keys", { data: [] });
-  api.respond("GET", "/api/admin/usage/daily", daily);
-  api.respond("GET", "/api/admin/usage/quota/tenants", { data: [{ id: "tenant-a", name: "Tenant A" }, { id: "tenant-b", name: "Tenant B" }] });
-  api.define("GET", "/api/admin/usage/quota", request => {
+  api.replaceResponse("GET", "/api/admin/usage/quota/tenants", { data: [{ id: "tenant-a", name: "Tenant A" }, { id: "tenant-b", name: "Tenant B" }] });
+  api.replaceHandler("GET", "/api/admin/usage/quota", request => {
     const tenantID = request.query.get("tenant_id");
     return {
       json: tenantID === "tenant-b"
@@ -43,13 +34,6 @@ function setupUsage(api: MockAPI) {
     const tenantID = query.get("tenant_id");
     if (tenantID !== "tenant-a" && tenantID !== "tenant-b") throw new Error(`unexpected quota tenant ${tenantID}`);
   });
-  api.respond("GET", "/api/admin/usage/timeseries", { data: [] });
-  api.respond("GET", "/api/admin/users", { data: [user] });
-  api.respond("GET", "/api/admin/plugin-ui-manifest", { data: [] });
-  api.respond("GET", "/api/admin/plugin-actions", { data: [] });
-  api.respond("GET", "/api/admin/plugin-background-jobs", { data: [], runs: [] });
-  api.respond("GET", "/api/admin/resources/teams", { data: [] });
-  api.respond("GET", "/api/admin/resources/cost-centers", { data: [] });
 }
 
 test("usage current-user quota is visible to the signed-in administrator", async ({ page, api }, testInfo) => {

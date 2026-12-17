@@ -4,6 +4,8 @@ TokenHub evolves its database with explicit, forward-only migrations. This page 
 
 This page is the repository's normative source for the database evolution lifecycle and safety contract implemented by `backend/internal/dbschema`, the maintenance CLI, managed upgrades, and CI.
 
+The enterprise integration release preserves its deployed baseline and migrations 2–18, including their recorded checksums. Upstream expansions 7–21 are registered as enterprise versions 19–33 in the same order. This retains both the Gateway projections and newer media, subscription OAuth, overview, and audit payload storage. The compatibility target is 33. A database carrying upstream-only migration numbers has a different ledger and is not interchangeable with an enterprise database; startup detects checksum conflicts rather than silently adopting that history.
+
 ## Model
 
 - **Adoption baseline.** Every database carries a migration ledger (`schema_migrations`). Databases created by older releases are adopted on the next start: the frozen schema flow completes them, they are semantically verified against a reference snapshot, and the baseline row is recorded. Fresh databases are created from frozen baseline SQL, not from the ORM flow.

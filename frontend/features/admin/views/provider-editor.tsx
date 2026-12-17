@@ -1,34 +1,40 @@
-import { AlertCircle, Ban, Check, Copy, Plus, Search, Send, Trash2 } from "lucide-react";
-import { type FormEvent, useEffect, useMemo, useRef, useState } from "react";
+import { ProviderSubscriptionAuth, subscriptionCredentialIdentity, subscriptionCredentialValues, supportsSubscriptionAuthorization, supportsSubscriptionReauthorization } from "./provider-subscription-auth";
+import { ProviderSubscriptionReauthorization } from "./provider-subscription-reauthorization";
+import { ModelCatalogNotices } from "./model-catalog-notices";
+import { preserveRetrievalCatalog } from "../domain/retrieval-settings";
+import { AlertCircle, Ban, Check, Copy, Send, Trash2 } from "lucide-react";
+import { type FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { clearPendingProviderAccountOAuthSession, consumePendingProviderAccountOAuthResult, hasPendingProviderAccountOAuthResult, parseProviderAccountOAuthResult, providerAccountOAuthCallbackURL, type ProviderAccountOAuthResult, readPendingProviderAccountOAuthSession, savePendingProviderAccountOAuthSession } from "../core/session";
 import { type AdapterDescriptor, type AdminUIContribution, type ApiContext, type ModelRoute, type PluginActionDescriptor, type PluginDescriptor, type Provider, type ProviderAccountQuota, type ProviderCatalogEntry, type ProviderCredentialMode, type ProviderModel, type ProviderResource } from "../core/types";
-import { buildCustomProviderCatalogEntry, canonicalModelNameForUI, catalogModelCategoryOptions, modelCategoryForCatalog, modelCategoryLabel, providerEntryCategoryCount, providerEntrySupportsCategory } from "../domain/catalog";
+import { buildCustomProviderCatalogEntry, canonicalModelNameForUI, catalogModelCategoryOptions, modelCategoryForCatalog, modelCategoryLabel, providerEntrySupportsCategory } from "../domain/catalog";
 import { providerImageCapabilityProfile } from "../domain/provider-image-capability";
 import { copyText } from "../domain/clipboard";
 import { compactNumber, formatModelPrice, modelCapabilities } from "../domain/formatting";
-import { providerTypeLabelFromData } from "../domain/labels";
-import { accountProviderCatalogCategory, accountProviderCatalogEntryFromProvider, accountProviderCatalogOptionsFromPlugins, accountProviderResourceDefaultPatch, directProviderCatalogOptions } from "../domain/provider-account-catalog";
+import { accountProviderCatalogCategory, accountProviderCatalogEntryFromProvider, accountProviderCatalogOptionsFromPlugins, accountProviderTypesFromPlugins, accountProviderResourceDefaultPatch, directProviderCatalogOptions } from "../domain/provider-account-catalog";
 import { defaultProviderSystemPromptTransformPolicy, providerSystemPromptTransformPolicy } from "../domain/provider-attribution";
 import { customUpstreamConnectionKey, customUpstreamDiscoveryPayload, customUpstreamModelsAreCurrent, customUpstreamModelsVisible, defaultProviderTypeValue, providerAuthMode, providerAuthModeField, providerCatalogAPIKeyRequired, providerCatalogDiscoveryRouteID, providerCatalogSupportsModelPreview, providerCatalogUsesDiscoveryPreview, providerResourceBaseURLForProviderUpdate, providerTypeValue } from "../domain/provider-custom-upstream";
 import { providerCatalogModelIsSelectable } from "../domain/provider-model-selection";
-import { clearCustomValidity, countRatioWithUnit, countWithUnit, handleRequiredFieldInvalid, languageLocale, providerSaveMessage, tx } from "../i18n/runtime";
+import { clearCustomValidity, countRatioWithUnit, countWithLabel, formatTranslationTemplate, handleRequiredFieldInvalid, languageLocale, providerImportHintText, providerSaveMessage, tx } from "../i18n/runtime";
 import { adminFetch, isAuthExpiredError, providerPayload, providerResourcePayload, providerUpdatePayload, readAdminError } from "../resources/payloads";
 import { assertProviderAccountResourceReady, defaultProviderResourceName, exchangeProviderAccountOAuthCode, generateProviderAccountOAuthURL, providerAccountTokenSummary, providerCreateAccountManualTokenFields, providerCreateAccountRuntimeFields, providerPluginActionForCapability, providerResourceActionSelection, providerResourceDraftDefaults, providerResourceSelectionSupportsAction, runProviderResourcePluginAction } from "../resources/provider-model-config";
 import { providerTypeManagedHeaders, type ProviderTypeOption } from "../shared/ui";
 import { ReviewItem } from "./modals";
-import { ProviderAPIQuickCatalog, ProviderAPIQuickConnect } from "./provider-api-quick-connect";
+import { ProviderAPIQuickConnect } from "./provider-api-quick-connect";
+import { ProviderCatalogSyncButton, ProviderOnboardingCatalog } from "./provider-onboarding-catalog";
 import { ProviderModelInventory } from "./provider-model-inventory";
 import { ProviderImageCapability } from "./provider-image-capability";
 import { ProviderAccountQuotaReset } from "./provider-account-quota-reset";
-import { ProviderInlineField, providerCreateWizardSteps, providerCreateWizardStepTitle, providerCredentialModeLabel, providerCredentialOptions } from "./provider-editor-fields";
+import { ProviderQuotaUsage } from "./provider-quota-usage";
+import { ProviderInlineField, providerCreateWizardSteps, providerCredentialModeLabel } from "./provider-editor-fields";
 import { ProviderAdvancedFields, ProviderConnectionFields, providerReasoningFormValues } from "./provider-editor-sections";
 import { ProviderResourceReasoningSettings } from "./provider-resource-reasoning-settings";
 import { ProviderResourceProbePanel } from "./provider-resource-probe-panel";
-import { ProviderPluginPanels, providerQuotaPanelDescription, providerQuotaPanelSelection } from "./provider-plugin-panels";
+import { ProviderAPIKeyPool } from "./provider-api-key-pool";
+import { ProviderPluginPanels, providerQuotaPanelDescription, providerQuotaPanelSelection, providerQuotaPanelTitle } from "./provider-plugin-panels";
 import { ProviderPluginFormSections } from "./provider-plugin-form-sections";
 import { providerHeaderFormError, providerHeadersFormValue, providerHeadersPayload } from "../domain/provider-headers";
 import { isProviderAccountResourceForData, isProviderAccountResourceTypeForData } from "../domain/provider-resource-types";
-import { formatImageGenerationCapability, formatImageGenerationCapabilityTag, formatQuotaPercent, launchProviderAccountAuthorization, type ProviderAccountOAuthAction, ProviderAccountDetails, providerAccountQuotaIsLimited, providerAccountQuotaMetrics, providerAccountQuotaPrimaryWindow, providerAccountQuotaSecondaryWindow, providerAccountQuotaStatusLabel, ProviderAccountTokenRenewal, providerAccountQuotaUsedPercent, ProviderOAuthCallbackModal, ProviderOAuthNoticeModal, providerResourceAccountLabel, QuotaMetric, quotaWindowResetLabel } from "./provider-account-ui";
+import { formatImageGenerationCapability, formatImageGenerationCapabilityTag, formatQuotaPercent, launchProviderAccountAuthorization, type ProviderAccountOAuthAction, ProviderAccountDetails, ProviderQuotaWindowDetails, providerAccountQuotaIsLimited, providerAccountQuotaMetrics, providerAccountQuotaPrimaryWindow, providerAccountQuotaSecondaryWindow, providerAccountQuotaStatusLabel, ProviderAccountTokenRenewal, ProviderOAuthCallbackModal, ProviderOAuthNoticeModal, providerResourceAccountLabel, QuotaMetric, quotaWindowResetLabel } from "./provider-account-ui";
 type ProviderEditTab = "connect" | "models" | "advanced";
 type ProviderAccountConfirmation = { action: "enable" | "disable" | "delete"; resource: ProviderResource };
 const deleteAccountConfirmationPhrase = "DELETE THIS ACCOUNT";
@@ -40,13 +46,15 @@ export function ProviderUpsertModal({
   catalog,
   routes = [],
   providerModels = [],
+  existingProviders = [],
   resources = emptyProviderResources,
   loading,
   onClose,
   onSaved,
   onAccountsChanged,
+  onCatalogSynced,
   setLoading,
-  setError,
+  setError: setParentError,
   setNotice, providerTypeOptions, providerAdapters = emptyProviderAdapters, pluginUI = [], pluginActions = [],
   plugins = emptyPluginDescriptors,
 }: {
@@ -56,16 +64,22 @@ export function ProviderUpsertModal({
   catalog: ProviderCatalogEntry[];
   routes?: ModelRoute[];
   providerModels?: ProviderModel[];
+  existingProviders?: Provider[];
   resources?: ProviderResource[];
   loading: boolean;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onAccountsChanged?: () => Promise<void>;
+  onCatalogSynced?: () => Promise<void> | void;
   setLoading: (value: boolean) => void;
   setError: (value: string) => void;
   setNotice: (value: string) => void; providerTypeOptions?: ProviderTypeOption[]; providerAdapters?: AdapterDescriptor[]; pluginUI?: AdminUIContribution[]; pluginActions?: PluginActionDescriptor[]; plugins?: PluginDescriptor[];
 }) {
-  const providerTypeLabel = (type: string | undefined) => providerTypeLabelFromData({ plugins, providerCatalog: catalog, providerAdapters }, type);
+  const [localError, setLocalError] = useState("");
+  const setError = useCallback((message: string) => {
+    setLocalError(message);
+    setParentError(message);
+  }, [setParentError]);
   const modelCategoryData = useMemo(() => ({ plugins, providerAdapters }), [plugins, providerAdapters]);
   const accountProviderCatalogOptions = useMemo(() => accountProviderCatalogOptionsFromPlugins(catalog, plugins, providerAdapters), [catalog, plugins, providerAdapters]);
   const defaultAccountProviderCatalogEntry = accountProviderCatalogOptions[0];
@@ -100,6 +114,7 @@ export function ProviderUpsertModal({
   const [accountProviderCatalog, setAccountProviderCatalog] = useState<ProviderCatalogEntry | null>(null);
   const [accountProviderCatalogLoading, setAccountProviderCatalogLoading] = useState(false);
   const [accountProviderCatalogError, setAccountProviderCatalogError] = useState("");
+  const authorizedCatalogCredentials = useRef("");
   const [catalogQuery, setCatalogQuery] = useState("");
   const [modelQuery, setModelQuery] = useState("");
   const [modelLoading, setModelLoading] = useState(false);
@@ -125,12 +140,16 @@ export function ProviderUpsertModal({
     ...providerReasoningFormValues(provider?.options),
   }));
   const [credentialMode, setCredentialMode] = useState<ProviderCredentialMode>(editingAccountProvider ? "account_integration" : "provider_api_key");
+  const [createdAccountProvider, setCreatedAccountProvider] = useState<{ catalogID: string; id: string } | null>(null);
+  const pendingAccountProviderID = mode === "create" && credentialMode === "account_integration" && createdAccountProvider?.catalogID === catalogID ? createdAccountProvider.id : undefined;
   const [accountValues, setAccountValues] = useState<Record<string, string>>(() => providerResourceDraftDefaults({
     provider_id: "",
     name: mode === "edit" ? provider?.name ?? "" : initialEntry?.display_name || initialEntry?.name || "",
     base_url: mode === "edit" ? provider?.base_url ?? initialEntry?.base_url ?? "" : initialEntry?.base_url ?? "",
     type: mode === "edit" ? provider?.type ?? "" : initialEntry?.type ?? "",
   }, { plugins, providerAdapters }));
+  const accountCredentialIdentity = subscriptionCredentialIdentity(values.type, catalogID, accountValues);
+  const subscriptionAccountWithoutPreview = supportsSubscriptionAuthorization(pluginActions, values.type) && !providerPluginActionForCapability(pluginActions, values.type, "models.preview");
   const [accountOAuthCallback, setAccountOAuthCallback] = useState("");
   const [accountOAuthStatus, setAccountOAuthStatus] = useState("");
   const [accountOAuthBusy, setAccountOAuthBusy] = useState(false);
@@ -141,11 +160,19 @@ export function ProviderUpsertModal({
   const [accountQuotaBusyIDs, setAccountQuotaBusyIDs] = useState<Record<string, boolean>>({});
   const [accountQuotaErrors, setAccountQuotaErrors] = useState<Record<string, string>>({});
   const [accountQuotas, setAccountQuotas] = useState<Record<string, ProviderAccountQuota>>({});
+  const accountCredentialRevision = useRef(0);
   const [accountConfirmation, setAccountConfirmation] = useState<ProviderAccountConfirmation | null>(null);
   const [accountConfirmationBusy, setAccountConfirmationBusy] = useState(false);
   const [accountConfirmationError, setAccountConfirmationError] = useState("");
   const [deleteAccountConfirmation, setDeleteAccountConfirmation] = useState("");
-  const [selectedAccountID, setSelectedAccountID] = useState(editingAccountProvider ? "all" : "");
+  const accountResources = useMemo(
+    () => resources.filter((resource) =>
+      isProviderAccountResourceTypeForData({ plugins, providerAdapters }, provider?.type ?? values.type, resource.resource_type) && (mode === "create" || resource.provider_id === provider?.id),
+    ),
+    [mode, plugins, provider?.id, provider?.type, providerAdapters, resources, values.type],
+  );
+  const [selectedAccountID, setSelectedAccountID] = useState(editingAccountProvider ? accountResources.length === 1 ? accountResources[0].id : "all" : "");
+  const [reauthorizationTarget, setReauthorizationTarget] = useState({ id: "", revision: 0 });
   const [accountCatalogs, setAccountCatalogs] = useState<Record<string, ProviderCatalogEntry>>({});
   const [accountCatalogErrors, setAccountCatalogErrors] = useState<Record<string, string>>({});
   const [accountCatalogLoading, setAccountCatalogLoading] = useState(false);
@@ -166,12 +193,6 @@ export function ProviderUpsertModal({
   const existingRouteModels = useMemo(
     () => new Set(routes.filter((route) => provider && route.provider_id === provider.id).map((route) => route.model_name)),
     [provider, routes],
-  );
-  const accountResources = useMemo(
-    () => resources.filter((resource) =>
-      isProviderAccountResourceTypeForData({ plugins, providerAdapters }, provider?.type ?? values.type, resource.resource_type) && (mode === "create" || resource.provider_id === provider?.id),
-    ),
-    [mode, plugins, provider?.id, provider?.type, providerAdapters, resources, values.type],
   );
   const usesAccountCatalog = credentialMode === "account_integration" || editingAccountProvider;
   const selectedAccountResources = useMemo(() => selectedAccountID === "all" ? accountResources : accountResources.filter((resource) => resource.id === selectedAccountID), [accountResources, selectedAccountID]);
@@ -225,6 +246,7 @@ export function ProviderUpsertModal({
           cancelled = true;
         };
       }
+      loadedCustomConnection.current = customConnectionKey;
       setModelLoading(true);
       adminFetch(api, `/api/admin/provider-catalog/${encodeURIComponent(selectedCatalogDiscoveryRouteID)}`, {
         method: "POST",
@@ -295,11 +317,18 @@ export function ProviderUpsertModal({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the explicit catalog and connection keys are the request identity; form setters must not refetch.
   }, [api, catalogID, catalogReloadKey, customCatalogEntry, initialEntry?.display_name, mode, modelCategory, provider?.id, selectedCatalogDiscoveryRouteID, selectedCatalogIsAccountProvider, selectedCatalogUsesDiscoveryPreview]);
-
   useEffect(() => {
-    if (!usesAccountCatalog || mode === "edit") return;
+    if (!usesAccountCatalog || mode === "edit") { setAccountProviderCatalogLoading(false); return; }
+    if (authorizedCatalogCredentials.current === accountCredentialIdentity) { setAccountProviderCatalogLoading(false); return; }
+    if (authorizedCatalogCredentials.current) { authorizedCatalogCredentials.current = ""; setAccountProviderCatalog(null); setSelectedModels({}); }
     const resource = accountResources.find((item) => item.status === "active") ?? accountResources[0];
-    const hasPendingCredentials = Boolean(accountValues.access_token?.trim() && accountValues.account_id?.trim());
+    const hasPendingCredentials = Boolean(accountValues.access_token?.trim() || accountValues.session_json?.trim());
+    if (hasPendingCredentials && subscriptionAccountWithoutPreview) {
+      setAccountProviderCatalog(null); setAccountProviderCatalogLoading(false); setSelectedModels({});
+      setAccountProviderCatalogError(tx("请先保存账号，再加载可用模型。"));
+      return;
+    }
+    if (accountValues.session_json?.trim()) { setAccountProviderCatalogLoading(false); return; }
     if (!resource && !hasPendingCredentials) {
       setAccountProviderCatalog(null);
       setAccountProviderCatalogError(tx("完成账号授权后将从真实账号加载可用模型。"));
@@ -316,6 +345,8 @@ export function ProviderUpsertModal({
           method: "POST",
           body: JSON.stringify({
             auth_type: accountValues.auth_type || "oauth",
+            session_json: accountValues.session_json,
+            client_id: accountValues.client_id,
             access_token: accountValues.access_token,
             refresh_token: accountValues.refresh_token,
             id_token: accountValues.id_token,
@@ -355,6 +386,8 @@ export function ProviderUpsertModal({
     credentialMode,
     accountResources,
     usesAccountCatalog,
+    accountValues.session_json,
+    accountValues.client_id,
     accountValues.access_token,
     accountValues.account_id,
     accountValues.account_email,
@@ -366,11 +399,13 @@ export function ProviderUpsertModal({
     accountValues.refresh_token,
     accountValues.scopes,
     accountValues.token_type,
+    accountValues.resource_type,
     catalogID,
     catalogReloadKey,
     mode,
+    accountCredentialIdentity,
+    subscriptionAccountWithoutPreview,
   ]);
-
   useEffect(() => {
     if (mode !== "edit" || !editingAccountProvider || !editingAccountProviderCatalogEntry?.id || selectedAccountResources.length === 0) {
       setAccountCatalogs({});
@@ -378,6 +413,7 @@ export function ProviderUpsertModal({
       return;
     }
     let cancelled = false;
+    const revision = accountCredentialRevision.current;
     setAccountCatalogLoading(true);
     setAccountCatalogErrors({});
     void Promise.all(selectedAccountResources.map(async (resource) => {
@@ -388,21 +424,21 @@ export function ProviderUpsertModal({
         );
         if (!resp.ok) throw new Error(await readAdminError(resp, tx("加载账号模型目录")));
         const payload = (await resp.json()) as { data: ProviderCatalogEntry };
-        if (!cancelled) {
+        if (!cancelled && revision === accountCredentialRevision.current) {
           setAccountCatalogs((current) => ({ ...current, [resource.id]: payload.data }));
         }
       } catch (err) {
-        if (cancelled || isAuthExpiredError(err)) return;
+        if (cancelled || revision !== accountCredentialRevision.current || isAuthExpiredError(err)) return;
         const message = err instanceof Error ? err.message : tx("账号模型目录加载失败");
         setAccountCatalogErrors((current) => ({ ...current, [resource.id]: message }));
       }
     })).finally(() => {
-      if (!cancelled) setAccountCatalogLoading(false);
+      if (!cancelled && revision === accountCredentialRevision.current) setAccountCatalogLoading(false);
     });
     return () => {
       cancelled = true;
     };
-  }, [api, editingAccountProvider, editingAccountProviderCatalogEntry?.id, mode, selectedAccountResources]);
+  }, [api, catalogReloadKey, editingAccountProvider, editingAccountProviderCatalogEntry?.id, mode, selectedAccountResources]);
 
   useEffect(() => {
     if (mode === "create") {
@@ -415,11 +451,17 @@ export function ProviderUpsertModal({
     // Load custom upstream models once model selection is on screen. This also
     // covers edit mode, where changing the Provider auth selector on the
     // Advanced tab must refresh discovery when the operator returns to Models.
-    if (!customUpstreamModelsVisible(mode, editTab, quickAPIConnect, quickAPITab, createStep)) return;
+    if (!customUpstreamModelsVisible(mode, editTab, quickAPIConnect, quickAPIConnect ? "models" : quickAPITab, createStep)) return;
+    if (quickAPIConnect && selectedCatalogRequiresAPIKey && !values.api_key?.trim()) return;
     if (loadedCustomConnection.current === customConnectionKey) return;
-    loadedCustomConnection.current = customConnectionKey;
-    setCatalogReloadKey((current) => current + 1);
-  }, [createStep, customConnectionKey, editTab, mode, quickAPIConnect, quickAPITab, selectedCatalogUsesDiscoveryPreview, values.base_url]);
+    const timer = window.setTimeout(() => {
+      if (loadedCustomConnection.current === customConnectionKey) return;
+      loadedCustomConnection.current = customConnectionKey;
+      preserveCatalogValuesOnReload.current = true;
+      setCatalogReloadKey((current) => current + 1);
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [createStep, customConnectionKey, editTab, mode, quickAPIConnect, quickAPITab, selectedCatalogRequiresAPIKey, selectedCatalogUsesDiscoveryPreview, values.api_key, values.base_url]);
 
   useEffect(() => {
     if (mode !== "edit" || editTab !== "advanced" || !richQuotaPanel.firstAction) return;
@@ -428,7 +470,7 @@ export function ProviderUpsertModal({
     }
     const timer = window.setInterval(() => { for (const resource of richQuotaPanel.resources) void queryAccountQuota(resource, true); }, 10 * 60 * 1000); return () => window.clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- queryAccountQuota is an event command; resource selection owns the polling lifecycle.
-  }, [editTab, mode, richQuotaPanel.firstAction, richQuotaPanel.resources]);
+  }, [catalogReloadKey, editTab, mode, richQuotaPanel.firstAction, richQuotaPanel.resources]);
 
   const selectedAccountCatalog = useMemo(
     () => {
@@ -451,22 +493,6 @@ export function ProviderUpsertModal({
     })),
     [effectiveDetail, mode, modelCategory, modelCategoryData, quickAPIFlow, selectedCatalogSupportsModelPreview],
   );
-  const listedCatalog = useMemo(
-    () => quickAPIFlow ? directCredentialCatalog.filter((entry) => entry.id !== "custom") : categoryCatalog,
-    [categoryCatalog, directCredentialCatalog, quickAPIFlow],
-  );
-  const filteredCatalog = useMemo(() => {
-    const normalized = catalogQuery.trim().toLowerCase();
-    const entries = listedCatalog;
-    if (!normalized) return entries;
-    return entries.filter((entry) =>
-      [
-        entry.id,
-        entry.name,
-        entry.display_name,
-      ].filter(Boolean).join(" ").toLowerCase().includes(normalized),
-    );
-  }, [catalogQuery, listedCatalog]);
   const filteredModels = useMemo(() => {
     const normalized = modelQuery.trim().toLowerCase();
     if (!normalized) return models;
@@ -484,14 +510,27 @@ export function ProviderUpsertModal({
     .map(([id]) => id);
   const selectedModelCount = selectedModelIDs.length;
   const selectedModelsCrossCategory = mode === "edit" && models.some((model) => selectedModelIDs.includes(model.id) && modelCategoryForCatalog(model, modelCategoryData) !== modelCategory);
+  const selectableFilteredModelIDs = filteredModels.filter((model) => !importedModelIDs.has(model.id)).map((model) => model.id);
+  const allFilteredModelsSelected = selectableFilteredModelIDs.length > 0 && selectableFilteredModelIDs.every((id) => selectedModels[id] === true);
+  const modelSelectionControl = (
+    <button
+      className="secondary-button"
+      disabled={loading || effectiveCatalogLoading || Boolean(effectiveCatalogError) || selectableFilteredModelIDs.length === 0}
+      onClick={() => setSelectedModels((current) => {
+        const selected = !selectableFilteredModelIDs.every((id) => current[id] === true);
+        return { ...current, ...Object.fromEntries(selectableFilteredModelIDs.map((id) => [id, selected])) };
+      })}
+      type="button"
+    >
+      {modelQuery.trim()
+        ? tx(allFilteredModelsSelected ? "取消全选筛选结果" : "全选筛选结果")
+        : tx(allFilteredModelsSelected ? "取消全选" : "全选")}
+    </button>
+  );
   const selectedEntry = usesAccountCatalog
     ? accountProviderCatalog ?? accountProviderCatalogOptions.find((entry) => entry.id === catalogID) ?? defaultAccountProviderCatalogEntry
     : detail ?? (catalogID === "custom" ? customCatalogEntry : catalog.find((entry) => entry.id === catalogID));
-  const showProviderCatalog = mode === "create" && createStep === 1 && credentialMode !== "account_integration";
-  const providerBodyClassName = !showProviderCatalog
-    ? "provider-modal-body provider-wizard-single"
-    : quickAPIConnect ? "provider-modal-body provider-api-quick-layout" : "provider-modal-body";
-  const accountRuntimeFields = useMemo(() => providerCreateAccountRuntimeFields(), []);
+  const accountRuntimeFields = useMemo(() => providerCreateAccountRuntimeFields(Boolean(selectedEntry?.base_url)), [selectedEntry?.base_url]);
   const accountManualTokenFields = useMemo(() => providerCreateAccountManualTokenFields(), []);
   const accountTokenSummary = useMemo(() => providerAccountTokenSummary(accountValues), [accountValues]);
   const accountResourceNameConflict = useMemo(() => {
@@ -551,6 +590,7 @@ export function ProviderUpsertModal({
 
   function updateAccountValue(key: string, value: string) {
     setAccountValues((current) => ({ ...current, [key]: value }));
+    if (key === "session_json") setAccountProviderCatalog(null);
     if (key === "name") {
       setError("");
       setAccountOAuthStatus("");
@@ -569,27 +609,23 @@ export function ProviderUpsertModal({
       await exchangeProviderAccountAuthorizationCode(result, message);
       return;
     }
-    if (!result.access_token && !result.refresh_token && !result.id_token) {
+    if (!result.access_token && !result.refresh_token && !result.id_token && !result.session_json) {
       setAccountOAuthStatus(tx("未在回调结果中识别到 Token。"));
       setError(tx("未在回调结果中识别到 Token。"));
       return;
     }
     const defaults = providerResourceDraftDefaults({ name: selectedEntry?.display_name || selectedEntry?.name || values.name, base_url: selectedEntry?.base_url || values.base_url, type: values.type || selectedEntry?.type }, { plugins, providerAdapters });
-    setAccountValues((current) => ({
-      ...current,
-      resource_type: current.resource_type || defaults.resource_type,
-      auth_type: current.auth_type || defaults.auth_type,
-      access_token: result.access_token || current.access_token || "",
-      refresh_token: result.refresh_token || current.refresh_token || "",
-      id_token: result.id_token || current.id_token || "",
-      account_email: result.account_email || current.account_email || "",
-      account_id: result.account_id || current.account_id || "",
-      organization_id: result.organization_id || current.organization_id || "",
-      plan_type: result.plan_type || current.plan_type || "",
-      token_type: result.token_type || current.token_type || "",
-      expires_at: result.expires_at || current.expires_at || "",
-      scopes: result.scopes || current.scopes || "",
-    }));
+    const nextAccountValues = {
+      ...accountValues,
+      resource_type: accountValues.resource_type || defaults.resource_type,
+      auth_type: accountValues.auth_type || defaults.auth_type,
+      ...subscriptionCredentialValues(result, supportsSubscriptionAuthorization(pluginActions, values.type)),
+    };
+    setAccountValues(nextAccountValues);
+    if (result.catalog || result.session_json || supportsSubscriptionAuthorization(pluginActions, values.type)) {
+      authorizedCatalogCredentials.current = subscriptionCredentialIdentity(values.type, catalogID, nextAccountValues);
+      setAccountProviderCatalog(result.catalog ?? null); setAccountProviderCatalogError(result.catalog ? "" : result.catalog_error || result.catalog_unavailable ? tx("账号已授权，模型目录暂时不可用。请保存账号后重试。") : tx("账号模型目录加载失败")); setAccountProviderCatalogLoading(false); setSelectedModels({});
+    }
     setAccountOAuthStatus(message);
     setError("");
   }
@@ -639,7 +675,7 @@ export function ProviderUpsertModal({
       const tokenInfo = await exchangeProviderAccountOAuthCode(api, pluginActions, values.type, {
         session_id: sessionID,
         state,
-        code: result.authorization_code,
+        code: result.authorization_code, client_id: result.client_id,
       });
       clearPendingProviderAccountOAuthSession();
       await applyProviderAccountOAuthResult(tokenInfo, message);
@@ -700,15 +736,18 @@ export function ProviderUpsertModal({
   }
 
   async function queryAccountQuota(resource: ProviderResource, force = false) {
+    const revision = accountCredentialRevision.current;
     setAccountQuotaBusyIDs((current) => ({ ...current, [resource.id]: true }));
     setAccountQuotaErrors((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== resource.id)));
     try {
       const action = accountQuotaActionsByResourceID[resource.id];
       if (!action) throw new Error(tx("该插件动作尚未注册。"));
-      const quota = await runProviderResourcePluginAction<ProviderAccountQuota>(api, resource, action, { refresh: force }, tx("查询订阅额度"));
+      const quota = await runProviderResourcePluginAction<ProviderAccountQuota>(api, resource, action, { refresh: force || revision > 0 }, tx("查询订阅额度"));
+      if (revision !== accountCredentialRevision.current) return false;
       setAccountQuotas((current) => ({ ...current, [resource.id]: quota }));
       return true;
     } catch (err) {
+      if (revision !== accountCredentialRevision.current) return false;
       setAccountQuotas((current) => Object.fromEntries(Object.entries(current).filter(([id]) => id !== resource.id)));
       if (isAuthExpiredError(err)) return false;
       setAccountQuotaErrors((current) => ({
@@ -717,8 +756,32 @@ export function ProviderUpsertModal({
       }));
       return false;
     } finally {
-      setAccountQuotaBusyIDs((current) => ({ ...current, [resource.id]: false }));
+      if (revision === accountCredentialRevision.current) setAccountQuotaBusyIDs((current) => ({ ...current, [resource.id]: false }));
     }
+  }
+
+  function openSubscriptionLogin(resourceID: string) {
+    setSelectedAccountID(resourceID); setEditTab("connect");
+    setReauthorizationTarget(current => ({ id: resourceID, revision: current.revision + 1 }));
+    requestAnimationFrame(() => modalRef.current?.querySelector(".provider-subscription-reauthorization")?.scrollIntoView?.({ block: "start" }));
+  }
+
+  function openSubscriptionAccountTest() {
+    setEditTab("advanced");
+    requestAnimationFrame(() => {
+      const panel = modalRef.current?.querySelector<HTMLElement>(".provider-resource-probe-panel");
+      panel?.scrollIntoView?.({ block: "start" });
+      panel?.querySelector<HTMLElement>("select, textarea, button")?.focus();
+    });
+  }
+
+  async function subscriptionCredentialsSaved() {
+    accountCredentialRevision.current += 1;
+    setAccountCatalogs({}); setAccountCatalogErrors({});
+    setAccountQuotas({}); setAccountQuotaErrors({}); setAccountQuotaBusyIDs({});
+    setSelectedModels({});
+    setCatalogReloadKey((current) => current + 1);
+    await (onAccountsChanged ?? onSaved)();
   }
 
   function selectCredentialMode(nextMode: ProviderCredentialMode) {
@@ -737,6 +800,33 @@ export function ProviderUpsertModal({
     if (selectedCatalogIsAccountProvider) {
       selectCategory(availableCategories[0]?.key ?? "custom");
     }
+  }
+
+  function selectOnboardingProvider(entry: ProviderCatalogEntry, nextMode: ProviderCredentialMode) {
+    setCredentialMode(nextMode);
+    setModelCategory(nextMode === "account_integration" ? accountProviderCatalogCategory(entry) : "all");
+    selectCatalog(entry);
+    if (nextMode === "account_integration" && (catalogID !== entry.id || credentialMode !== nextMode)) {
+      setAccountValues(providerResourceDraftDefaults({ name: entry.display_name || entry.name, base_url: entry.base_url, type: entry.type }, { plugins, providerAdapters }));
+      setAccountOAuthCallback("");
+      setAccountOAuthStatus("");
+    }
+    setCreateStep(nextMode === "account_integration" ? 2 : 1);
+    setError("");
+  }
+
+  function selectOnboardingCustom() {
+    setCredentialMode("provider_api_key");
+    setModelCategory("all");
+    selectCustomCatalog();
+    // Initialize a new custom connection without overwriting an existing draft.
+    if (catalogID !== "custom" || accountProviderTypesFromPlugins(plugins, providerAdapters).includes(values.type)) {
+      const directTypes = providerTypeOptions?.filter(option => !accountProviderTypesFromPlugins(plugins, providerAdapters).includes(option.value));
+      const type = defaultProviderTypeValue(directTypes);
+      setValues(current => ({ ...current, type, [providerAuthModeField]: providerAuthMode({ type }, directTypes), system_prompt_transform_policy: defaultProviderSystemPromptTransformPolicy(type, "custom", directTypes) }));
+    }
+    setCreateStep(1);
+    setError("");
   }
 
   function syncAccountDefaults(providerName: string, baseURL?: string, providerType = values.type) {
@@ -825,6 +915,7 @@ export function ProviderUpsertModal({
 
   function selectCatalog(entry: ProviderCatalogEntry) {
     if (entry.id === catalogID) return;
+    setCreatedAccountProvider(null);
     loadedCustomConnection.current = "";
     setQuickAPITab("connect");
     const nextName = entry.display_name || entry.name || values.name;
@@ -850,6 +941,7 @@ export function ProviderUpsertModal({
 
   function selectCustomCatalog() {
     if (catalogID === "custom") return;
+    setCreatedAccountProvider(null);
     loadedCustomConnection.current = "";
     setQuickAPITab("connect");
     setCatalogID("custom");
@@ -875,7 +967,10 @@ export function ProviderUpsertModal({
   function reloadSelectedCatalog() {
     loadedCustomConnection.current = customConnectionKey;
     preserveCatalogValuesOnReload.current = true;
-    catalogRefreshRequested.current = catalogID !== "custom" && !usesAccountCatalog;
+    // Catalog reloads read the locally stored snapshot; explicit upstream
+    // syncs go through the separate admin sync endpoint.
+    catalogRefreshRequested.current = false;
+    setError("");
     setCatalogReloadKey((current) => current + 1);
     setDetail(null);
     setSelectedModels({});
@@ -913,6 +1008,7 @@ export function ProviderUpsertModal({
       return false;
     }
     if (targetStep === 2 && credentialMode === "account_integration") {
+      if (!values.name?.trim()) { setError(tx("请填写通道名称。")); return false; }
       if (!accountValues.name?.trim()) {
         setError(tx("请填写账号资源名称。"));
         return false;
@@ -933,6 +1029,7 @@ export function ProviderUpsertModal({
   }
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (mode === "create" && createStep === 0) return;
     const headerError = providerHeaderFormError(values.custom_headers, providerTypeManagedHeaders(providerTypeOptions ?? [], values.type)); if (headerError) { setError(tx(headerError)); return; }
     if (mode === "create" && createStep < lastCreateStep) {
       if (!validateCreateStep(createStep)) return;
@@ -958,7 +1055,8 @@ export function ProviderUpsertModal({
         if (accountResourceNameConflict) throw new Error(tx("账号资源名称已存在，请使用唯一名称。"));
         assertProviderAccountResourceReady(accountValues);
       }
-      const payload = (mode === "edit" ? providerUpdatePayload : providerPayload)({
+      const targetProviderID = mode === "edit" ? provider?.id : pendingAccountProviderID;
+      const payload = (targetProviderID ? providerUpdatePayload : providerPayload)({
         ...values,
         api_key: mode === "create" && credentialMode !== "provider_api_key" ? "" : values.api_key,
         catalog_id: catalogID,
@@ -966,28 +1064,35 @@ export function ProviderUpsertModal({
         selected_models: selectedModelIDs.length > 0 ? selectedModelIDs.join(",") : "",
         custom_models: (selectedCatalogUsesDiscoveryPreview || usesAccountCatalog) && effectiveDetail?.models ? JSON.stringify(effectiveDetail.models) : "",
       });
-      const resp = await adminFetch(api, mode === "edit" && provider ? `/api/admin/providers/${provider.id}` : "/api/admin/providers", {
-        method: mode === "edit" ? "PATCH" : "POST",
-        body: JSON.stringify(payload),
+      const resp = await adminFetch(api, targetProviderID ? `/api/admin/providers/${encodeURIComponent(targetProviderID)}` : "/api/admin/providers", {
+        method: targetProviderID ? "PATCH" : "POST",
+        body: JSON.stringify(mode === "edit" && provider ? preserveRetrievalCatalog(payload, provider) : payload),
       });
-      if (!resp.ok) throw new Error(await readAdminError(resp, `${mode === "edit" ? tx("更新") : tx("创建")} ${tx("Provider 渠道")}`));
+      if (!resp.ok) throw new Error(await readAdminError(resp, `${targetProviderID ? tx("更新") : tx("创建")} ${tx("Provider 渠道")}`));
       const result = (await resp.json()) as { imported_models?: number; provider?: Provider };
       let accountResourceCreated = false;
       if (mode === "create" && credentialMode === "account_integration") {
         const payloadProviderID = typeof payload.id === "string" ? payload.id : "";
-        const providerID = result.provider?.id || payloadProviderID || values.id;
+        const providerID = result.provider?.id || targetProviderID || payloadProviderID || values.id;
         if (!providerID) throw new Error(tx("Provider 已创建，但无法确认账号资源所属 Provider。"));
+        setCreatedAccountProvider({ catalogID, id: providerID });
+        setValues((current) => ({ ...current, id: providerID }));
         const resourceValues = {
           ...accountValues,
           provider_id: providerID,
           name: accountValues.name?.trim() || defaultProviderResourceName(result.provider?.name || values.name || providerID),
           base_url: accountValues.base_url?.trim() || values.base_url || selectedEntry?.base_url || "",
         };
-        const resourceResp = await adminFetch(api, "/api/admin/provider-resources", {
-          method: "POST",
-          body: JSON.stringify(providerResourcePayload(resourceValues)),
-        });
-        if (!resourceResp.ok) throw new Error(await readAdminError(resourceResp, tx("创建账号资源")));
+        try {
+          const resourceResp = await adminFetch(api, "/api/admin/provider-resources", {
+            method: "POST",
+            body: JSON.stringify(providerResourcePayload(resourceValues)),
+          });
+          if (!resourceResp.ok) throw new Error(await readAdminError(resourceResp, tx("创建账号资源")));
+        } catch (err) {
+          if (isAuthExpiredError(err)) throw err;
+          throw new Error(formatTranslationTemplate(tx("Provider 已保存，但账号资源创建失败：{message}。请修正后重试，将继续使用已保存的 Provider。"), { message: err instanceof Error ? err.message : tx("保存失败") }));
+        }
         accountResourceCreated = true;
       }
       const imported = result.imported_models ?? 0;
@@ -1005,108 +1110,18 @@ export function ProviderUpsertModal({
     <div className="modal-backdrop" role="presentation">
       <form className={mode === "create" ? "modal provider-modal provider-wizard-modal" : "modal provider-modal"} ref={modalRef} onSubmit={submit}>
         <div className="modal-header">
-          <div>
+          <div className="provider-modal-header-title">
             <p className="eyebrow">{tx(mode === "edit" ? "编辑" : "新增")}</p>
-            <h2>{tx("Provider 渠道")}</h2>
+            <div className="provider-modal-header-title-row">
+              <h2>{tx(mode === "create" ? createStep === 0 ? "选择供应商" : "添加供应商" : "Provider 渠道")}</h2>
+              {mode === "create" && createStep === 0 ? (
+                <ProviderCatalogSyncButton api={api} disabled={loading} onSynced={onCatalogSynced} />
+              ) : null}
+            </div>
           </div>
           <button className="icon-button" onClick={onClose} type="button" title={tx("关闭")}>×</button>
         </div>
-        {mode === "create" ? (
-          <div className="wizard-stepper provider-wizard-stepper" aria-label={tx("创建 Provider 步骤")}>
-            {createSteps.map((item, index) => {
-              const Icon = item.icon;
-              const title = providerCreateWizardStepTitle(item.title, credentialMode);
-              return (
-                <button
-                  aria-current={createStep === index ? "step" : undefined}
-                  className={createStep === index ? "wizard-step active" : index < createStep ? "wizard-step done" : "wizard-step"}
-                  disabled={index > createStep || loading}
-                  key={item.title}
-                  onClick={() => setCreateStep(index)}
-                  type="button"
-                >
-                  <span><Icon size={14} /></span>
-                  <strong>{tx(title)}</strong>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-        <div className={providerBodyClassName}>
-          {showProviderCatalog ? (
-            quickAPIConnect ? (
-              <ProviderAPIQuickCatalog
-                entries={filteredCatalog}
-                total={listedCatalog.length}
-                selectedID={catalogID}
-                query={catalogQuery}
-                onQueryChange={setCatalogQuery}
-                onSelect={selectCatalog}
-                onSelectCustom={selectCustomCatalog}
-                pluginCatalogCards={pluginUI} providerTypeOptions={providerTypeOptions}
-              />
-            ) : (
-            <section className="provider-catalog-pane">
-            <div className="provider-catalog-head">
-              <strong>{tx("模型类型")}</strong>
-              <span>{countWithUnit(availableCategories.length, "类", "category", "カテゴリ", "categories")}</span>
-            </div>
-            <div className="provider-category-list">
-              {availableCategories.map((category) => (
-                <button
-                  className={category.key === modelCategory ? "provider-category-item active" : "provider-category-item"}
-                  key={category.key}
-                  onClick={() => selectCategory(category.key)}
-                  type="button"
-                >
-                  <strong>{tx(category.label)}</strong>
-                  <span>{countWithUnit(category.count, "个模型", "model", "モデル")}</span>
-                </button>
-              ))}
-            </div>
-            <div className="provider-catalog-head provider-catalog-subhead">
-              <strong>{tx("渠道商")}</strong>
-              <span>{filteredCatalog.length}/{categoryCatalog.length}</span>
-            </div>
-            <button
-              className={catalogID === "custom" ? "custom-provider-button active" : "custom-provider-button"}
-              onClick={selectCustomCatalog}
-              type="button"
-            >
-              <Plus size={14} />
-              <span>{tx("自定义渠道商")}</span>
-              <em>{modelCategoryLabel(modelCategory)} · {tx("按 Base URL 加载上游模型")}</em>
-            </button>
-            <div className="provider-template-search">
-              <Search size={14} />
-              <input
-                value={catalogQuery}
-                onChange={(event) => setCatalogQuery(event.target.value)}
-                placeholder={tx("搜索渠道商名称或 ID")}
-              />
-            </div>
-            <div className="provider-catalog-list compact">
-              {filteredCatalog.length === 0 ? (
-                <div className="empty compact-empty">
-                  <span>{tx("没有匹配的渠道商")}</span>
-                  <button className="secondary-button" onClick={selectCustomCatalog} type="button">{tx("使用自定义渠道商")}</button>
-                </div>
-              ) : filteredCatalog.map((entry) => (
-                <button
-                  className={entry.id === catalogID ? "catalog-item active" : "catalog-item"}
-                  key={entry.id}
-                  onClick={() => selectCatalog(entry)}
-                  type="button"
-                >
-                  <strong>{entry.display_name || entry.name}</strong>
-                  <span>{providerTypeLabel(entry.type)} · {countWithUnit(providerEntryCategoryCount(entry, modelCategory, modelCategoryData), "个模型", "model", "モデル")}</span>
-                </button>
-              ))}
-            </div>
-          </section>
-            )
-          ) : null}
-
+        <div className="provider-modal-body provider-wizard-single">
           <section className="provider-config-pane">
             {mode === "edit" && editingAccountProvider ? (
               <div className="provider-account-selector">
@@ -1119,6 +1134,7 @@ export function ProviderUpsertModal({
                   value={selectedAccountID}
                   onChange={(event) => {
                     setSelectedAccountID(event.target.value);
+                    setReauthorizationTarget(current => ({ ...current, id: "" }));
                     setModelQuery("");
                     setSelectedModels({});
                   }}
@@ -1132,27 +1148,10 @@ export function ProviderUpsertModal({
                   ))}
                 </select>
               </div>
-            ) : mode === "create" && createStep > 0 && !quickAPIConnect ? (
-              <div className="provider-selected-summary">
-                <strong>{modelCategoryLabel(modelCategory)}</strong>
-                {credentialMode === "account_integration" ? (
-                  <select
-                    aria-label={tx("账号池通道")}
-                    className="provider-account-channel-select"
-                    value={catalogID}
-                    onChange={(event) => {
-                      const entry = accountProviderCatalogOptions.find((item) => item.id === event.target.value);
-                      if (entry) selectCatalog(entry);
-                    }}
-                  >
-                    {accountProviderCatalogOptions.map((entry) => (
-                      <option key={entry.id} value={entry.id}>{entry.display_name || entry.name}</option>
-                    ))}
-                  </select>
-                ) : (
-                  <span>{selectedEntry?.display_name || selectedEntry?.name || tx("请选择渠道商")}</span>
-                )}
-                <em>{providerTypeLabel(selectedEntry?.type || providerTypeValue(values, providerTypeOptions))}</em>
+            ) : mode === "create" && createStep > 0 ? (
+              <div className="provider-onboarding-selection">
+                <div><strong>{values.name || selectedEntry?.display_name || tx("自定义供应商")}</strong><span>{values.base_url || selectedEntry?.base_url}</span></div>
+                <button className="text-button" onClick={() => setCreateStep(0)} type="button" disabled={loading}>{tx("更换供应商")}</button>
               </div>
             ) : null}
             {mode === "edit" ? (
@@ -1187,36 +1186,9 @@ export function ProviderUpsertModal({
               </div>
             ) : null}
             {mode === "create" && createStep === 0 ? (
-              <section className="provider-wizard-panel provider-access-panel">
-                <div className="wizard-panel-head">
-                  <h3>{tx("选择接入方式")}</h3>
-                  <p>{tx("选择使用上游 API Key，或接入插件账号资源池。")}</p>
-                </div>
-                <div className="provider-access-options" role="radiogroup" aria-label={tx("选择接入方式")}>
-                  {providerCredentialOptions(accountProviderCatalogOptions.length > 0).map((option) => {
-                    const Icon = option.icon;
-                    const active = credentialMode === option.key;
-                    return (
-                      <button
-                        aria-checked={active}
-                        className={active ? "provider-access-card active" : "provider-access-card"}
-                        key={option.key}
-                        onClick={() => selectCredentialMode(option.key)}
-                        role="radio" disabled={option.disabled}
-                        type="button"
-                      >
-                        <span><Icon size={18} /></span>
-                        <strong>{tx(option.label)}</strong>
-                        <em>{tx(option.description)}</em>
-                        {option.key === "account_integration" ? <small>{tx("账号资源池会选择插件声明的账号适配器，下一步确认账号地址和凭据。")}</small> : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              </section>
+              <ProviderOnboardingCatalog directEntries={directCredentialCatalog} accountEntries={accountProviderCatalogOptions} providers={existingProviders} query={catalogQuery} onQueryChange={setCatalogQuery} onSelect={selectOnboardingProvider} onCustom={selectOnboardingCustom} contributions={pluginUI} />
             ) : null}
-            {mode === "create" && createStep === 1 ? (
-              quickAPIConnect ? (
+            {quickAPIConnect ? (
                 <><ProviderAPIQuickConnect api={api}
                   key={catalogID}
                   catalogID={catalogID}
@@ -1228,36 +1200,17 @@ export function ProviderUpsertModal({
                   modelQuery={modelQuery}
                   selectedModelCount={selectedModelIDs.length}
                   selectedModels={selectedModels}
+                  modelSelectionControl={modelSelectionControl}
                   activeTab={quickAPITab}
                   values={values}
                   onModelQueryChange={setModelQuery}
                   onModelToggle={(modelID, enabled) => setSelectedModels((current) => ({ ...current, [modelID]: enabled }))}
                   onReloadModels={reloadSelectedCatalog}
                   onTabChange={setQuickAPITab}
-                  onUpdate={update} providerTypeOptions={providerTypeOptions} pluginActions={pluginActions}
-                />{quickAPITab === "connect" ? <ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} values={values} /> : null}</>
-              ) : (
-              <section className="provider-wizard-panel">
-                <div className="wizard-panel-head">
-                  <h3>{tx(credentialMode === "account_integration" ? "确认账号通道和基础信息" : "选择渠道和基础信息")}</h3>
-                  <p>{tx(credentialMode === "account_integration" ? "账号资源池已为你选好默认通道。这里通常只确认 Base URL；账号走企业代理时再修改。" : "选择上游渠道商模板，TokenHub 会带出类型、Base URL 和可引入模型。")}</p>
-                </div>
-                {credentialMode === "account_integration" ? (
-                  <div className="provider-account-channel-note">
-                    <strong>{tx("推荐通道")}</strong>
-                    <span>{tx("默认通道只负责协议与 Base URL，真实账号 Token 会在下一步保存为账号资源。")}</span>
-                  </div>
-                ) : null}
-                {!showProviderCatalog ? (
-                  <div className="wizard-review-grid provider-create-review">
-                    <ReviewItem label={credentialMode === "account_integration" ? "模型协议" : "模型类型"} value={modelCategoryLabel(modelCategory)} />
-                    <ReviewItem label={credentialMode === "account_integration" ? "默认通道" : "渠道商"} value={selectedEntry?.display_name || selectedEntry?.name || "-"} />
-                    <ReviewItem label={credentialMode === "account_integration" ? "兼容协议" : "渠道商类型"} value={providerTypeLabel(selectedEntry?.type || providerTypeValue(values, providerTypeOptions))} />
-                    <ReviewItem label="可引入模型" value={effectiveDetail ? `${models.length}/${effectiveDetail.models_count}` : accountProviderCatalogError || tx("加载中")} />
-                  </div>
-                ) : null}
-              </section>
-              )
+                  onUpdate={update} providerTypeOptions={providerTypeOptions} accountProviderTypes={accountProviderTypesFromPlugins(plugins, providerAdapters)} pluginActions={pluginActions}
+                  connectionFields={<ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} values={values} />}
+                  advancedFields={<ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} placement="advanced" values={values} />}
+                /></>
             ) : null}
             {mode === "create" && createStep === 2 ? (
               <section className="provider-wizard-panel">
@@ -1332,11 +1285,12 @@ export function ProviderUpsertModal({
                           <small>{tx("账号资源名称需全局唯一，用于在资源池中区分账号。")}</small>
                         )}
                       </label>
+                      {supportsSubscriptionAuthorization(pluginActions, values.type) ? <ProviderSubscriptionAuth key={values.type} api={api} actions={pluginActions} providerType={values.type} disabled={accountResourceNameConflict} organizationID={accountValues.organization_id} onCredentials={(result) => applyProviderAccountOAuthResult(result, "")} /> : <>
                       <label className="field provider-account-auth-wide">
                         <span>{tx("账号 OAuth 授权")}</span>
                         <div className="field-action-row">
                           <input readOnly value={accountOAuthRedirectURI} />
-                          <button className="secondary-button" onClick={requestProviderAccountAuthorization} type="button" disabled={accountOAuthBusy}>
+                          <button className="button provider-authorization-button" onClick={requestProviderAccountAuthorization} type="button" disabled={accountOAuthBusy}>
                             <Send size={14} />
                             {tx(accountOAuthBusy ? "授权中" : "打开授权")}
                           </button>
@@ -1366,7 +1320,7 @@ export function ProviderUpsertModal({
                           <span>{tx(accountTokenSummary.ready ? "已回填账号 Token" : "等待授权回填")}</span>
                           {accountTokenSummary.items.map((item) => <em key={item}>{tx(item)}</em>)}
                         </div>
-                      </div>
+                      </div></>}
                     </div>
                     {accountOAuthStatus ? <p className="provider-credential-note">{accountOAuthStatus}</p> : null}
                     <ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={updateAccountValue} providerType={values.type} resourceType={accountValues.resource_type} slot="provider.resource.form.section" values={accountValues} />
@@ -1407,10 +1361,13 @@ export function ProviderUpsertModal({
               </section>
             ) : null}
             {mode === "edit" && editTab === "connect" ? (
-              <><ProviderConnectionFields values={values} onUpdate={update} providerTypeOptions={providerTypeOptions} validationErrors={provider?.header_validation_errors} /><ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} provider={provider} values={values} /></>
+              <>
+                {editingAccountProvider && values.type === provider?.type ? <ProviderSubscriptionReauthorization key={`${values.type}:${selectedAccountID}:${reauthorizationTarget.revision}`} api={api} actions={pluginActions} providerType={values.type} resources={accountResources} resource={selectedAccountID === "all" ? undefined : selectedAccountResources[0]} initiallyOpen={reauthorizationTarget.id === selectedAccountID} onSelectAccount={openSubscriptionLogin} onTest={providerResourceSelectionSupportsAction(pluginActions, values.type, selectedAccountResources, "probe.run") ? openSubscriptionAccountTest : undefined} onSaved={subscriptionCredentialsSaved} /> : null}
+                <ProviderConnectionFields values={values} onUpdate={update} providerTypeOptions={providerTypeOptions} validationErrors={provider?.header_validation_errors} /><ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} provider={provider} values={values} />
+                {provider && !editingAccountProvider && !accountProviderTypesFromPlugins(plugins, providerAdapters).includes(provider.type) ? <ProviderAPIKeyPool api={api} provider={provider} resources={resources} onSaved={onAccountsChanged ?? onSaved} /> : null}</>
             ) : null}
             {mode === "edit" && editTab === "advanced" ? (
-              <><ProviderAdvancedFields accountIntegration={credentialMode === "account_integration"} values={values} onUpdate={update} providerTypeOptions={providerTypeOptions} />
+              <><ProviderAdvancedFields accountIntegration={credentialMode === "account_integration"} values={{ ...values, catalog_id: values.type === provider?.type ? provider.options?.catalog_id ?? "" : catalogID }} onUpdate={update} providerTypeOptions={providerTypeOptions} />
                 <ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} placement="advanced" provider={provider} values={values} /></>
             ) : null}
             {mode === "edit" && editTab === "advanced" && provider ? <ProviderResourceReasoningSettings api={api} onSaved={onAccountsChanged ?? onSaved} provider={provider} providerType={values.type} providerAdapters={providerAdapters} providerTypeOptions={providerTypeOptions} plugins={plugins} resources={resources} /> : null}
@@ -1418,7 +1375,7 @@ export function ProviderUpsertModal({
             {mode === "edit" && editTab === "advanced" && richQuotaPanel.firstAction && richQuotaPanel.firstContribution && richQuotaPanel.resources.length > 0 ? (
               <section className="provider-quota-panel">
                 <div className="wizard-panel-head">
-                  <h3>{richQuotaPanel.firstContribution.title || richQuotaPanel.firstAction.metadata?.panel_title?.trim() || tx("订阅额度")}</h3>
+                  <h3>{providerQuotaPanelTitle(richQuotaPanel.firstContribution) || richQuotaPanel.firstAction.metadata?.panel_title?.trim() || tx("订阅额度")}</h3>
                   <p>{providerQuotaPanelDescription(richQuotaPanel.firstContribution) || richQuotaPanel.firstAction.metadata?.panel_description?.trim() || tx("实时查询账号订阅用量和重置时间；每 10 分钟自动刷新，也可手动刷新。")}</p>
                 </div>
                 <div className="provider-quota-list">
@@ -1430,7 +1387,6 @@ export function ProviderUpsertModal({
                     const quotaStatus = providerAccountQuotaStatusLabel(quota);
                     const quotaLimited = providerAccountQuotaIsLimited(quota);
                     const imageCapability = imageCapabilityProfile ? resource.options?.[imageCapabilityProfile.capabilityOption] : undefined;
-                    const usagePercent = providerAccountQuotaUsedPercent(quota);
                     const metrics = providerAccountQuotaMetrics(quota);
                     return (
                       <article className="provider-quota-card" key={resource.id}>
@@ -1447,7 +1403,7 @@ export function ProviderUpsertModal({
                             <button className="secondary-button" disabled={accountQuotaBusyIDs[resource.id]} onClick={() => void queryAccountQuota(resource, true)} type="button">
                               {tx(accountQuotaBusyIDs[resource.id] ? "查询中" : quota ? "刷新用量与重置次数" : "查询用量与重置次数")}
                             </button>
-                            <ProviderAccountTokenRenewal api={api} pluginActions={pluginActions} providerType={values.type} resource={resource} onRenewed={async () => { await (onAccountsChanged ?? onSaved)(); }} />
+                            <ProviderAccountTokenRenewal api={api} pluginActions={pluginActions} providerType={values.type} resource={resource} onRenewed={async () => { await (onAccountsChanged ?? onSaved)(); }} onReauthorize={values.type === provider?.type && supportsSubscriptionReauthorization(pluginActions, values.type) ? () => openSubscriptionLogin(resource.id) : undefined} />
                             {resource.status === "active" ? (
                               <button
                                 className="secondary-button provider-account-disable-button"
@@ -1482,20 +1438,7 @@ export function ProviderUpsertModal({
                         {quota ? (
                           <>
                             <div className="provider-quota-summary">
-                              <div className="provider-quota-usage">
-                                <span>{tx("主窗口使用率")}</span>
-                                <strong>{quota ? `${formatQuotaPercent(usagePercent)}%` : "-"}</strong>
-                                <div
-                                  aria-label={tx("主窗口使用率")}
-                                  aria-valuemax={100}
-                                  aria-valuemin={0}
-                                  aria-valuenow={usagePercent}
-                                  className="provider-quota-progress"
-                                  role="progressbar"
-                                >
-                                  <span style={{ width: `${usagePercent}%` }} />
-                                </div>
-                              </div>
+                              <ProviderQuotaUsage quota={quota} />
                               <div className="provider-quota-highlights">
                                 <QuotaMetric label="套餐" value={quota.plan_type || resource.credential_summary?.plan_type || "-"} />
                                 {imageCapabilityProfile ? <QuotaMetric label="生图能力" value={formatImageGenerationCapability(imageCapability, imageCapabilityProfile.capabilitySupportedValue, imageCapabilityProfile.capabilityUnsupportedValue)} /> : null}
@@ -1516,7 +1459,7 @@ export function ProviderUpsertModal({
                                   <QuotaMetric label="次窗口重置" value={quotaWindowResetLabel(secondary)} />
                                 </div>
                               ) : null}
-                              <ProviderAccountDetails imageCapabilityProfile={imageCapabilityProfile} resource={resource} />
+                              <ProviderQuotaWindowDetails quota={quota} /><ProviderAccountDetails imageCapabilityProfile={imageCapabilityProfile} resource={resource} />
                             </details>
                           </>
                         ) : (
@@ -1533,10 +1476,10 @@ export function ProviderUpsertModal({
               </section>
             ) : null}
             {mode === "edit" && editTab === "advanced" && accountResources.length > 0 && providerResourceSelectionSupportsAction(pluginActions, values.type, selectedAccountResources, "probe.run") ? (
-              <ProviderResourceProbePanel api={api} accountCatalogErrors={accountCatalogErrors} accountCatalogLoading={accountCatalogLoading} accountResources={accountResources} pluginActions={pluginActions} providerType={values.type} selectedAccountCatalog={selectedAccountCatalog} selectedAccountID={selectedAccountID} selectedAccountResources={selectedAccountResources} />
+              <ProviderResourceProbePanel api={api} accountCatalogs={accountCatalogs} accountCatalogErrors={accountCatalogErrors} accountCatalogLoading={accountCatalogLoading} accountResources={accountResources} pluginActions={pluginActions} providerType={values.type} selectedAccountCatalog={selectedAccountCatalog} selectedAccountID={selectedAccountID} selectedAccountResources={selectedAccountResources} />
             ) : null}
-            {mode === "create" && createStep === 1 && !quickAPIConnect ? (
-              <><ProviderAdvancedFields accountIntegration={credentialMode === "account_integration"} creating idPlaceholder={catalogID === "custom" ? tx("例如 prv_company_proxy") : tx("留空自动生成")} values={values} onUpdate={update} providerTypeOptions={providerTypeOptions} /><ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} placement="advanced" values={values} /></>
+            {mode === "create" && createStep === 2 && credentialMode === "account_integration" ? (
+              <details className="provider-onboarding-advanced"><summary>{tx("高级连接设置")}</summary><ProviderAdvancedFields accountIntegration={credentialMode === "account_integration"} creating idReadOnly={Boolean(pendingAccountProviderID)} idPlaceholder={catalogID === "custom" ? tx("例如 prv_company_proxy") : tx("留空自动生成")} values={{ ...values, catalog_id: catalogID }} onUpdate={update} providerTypeOptions={providerTypeOptions} /><ProviderPluginFormSections actions={pluginActions} api={api} contributions={pluginUI} onUpdate={update} placement="advanced" values={values} /></details>
             ) : null}
 
             {(mode === "edit" && editTab === "models") || (mode === "create" && createStep === 3) ? (
@@ -1553,7 +1496,7 @@ export function ProviderUpsertModal({
                 <strong>{tx(mode === "edit" ? "继续引入模型" : "引入 Provider 上游模型")}</strong>
                 <span>{tx("勾选结果只进入当前 Provider 的模型库存，不会创建对外模型或路由。")}</span>
               </div>
-              <strong>{selectedModelCount} {tx("个待引入")}</strong>
+              <strong>{countWithLabel(selectedModelCount, "个待引入")}</strong>
             </div>
 
             <div className="provider-model-head">
@@ -1563,6 +1506,7 @@ export function ProviderUpsertModal({
               </div>
               <div className="provider-model-tools">
                 <input value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} placeholder={tx("搜索模型、能力、参数")} />
+                {modelSelectionControl}
                 <button className="secondary-button" onClick={reloadSelectedCatalog} type="button">
                   {tx("重新加载")}
                 </button>
@@ -1581,11 +1525,14 @@ export function ProviderUpsertModal({
                   <input
                     checked={alreadyImported || selectedModels[model.id] === true}
                     disabled={alreadyImported}
-                    onChange={(event) => setSelectedModels((current) => ({ ...current, [model.id]: event.target.checked }))}
+                    onChange={(event) => {
+                      const checked = event.currentTarget.checked;
+                      setSelectedModels((current) => ({ ...current, [model.id]: checked }));
+                    }}
                     type="checkbox"
                   />
                   <div>
-                    <strong>{model.display_name || model.name}</strong>
+                    <strong>{model.display_name || model.name}</strong><ModelCatalogNotices metadata={model.metadata} />
                     <span>{model.canonical_name || model.id} ← {model.id}</span>
                     <small>
                       {modelCategoryLabel(modelCategoryForCatalog(model, modelCategoryData), modelCategoryData)} · {model.family || "model"} · {model.type || "chat"} · {formatModelPrice(model)} · {model.context_window ? `${compactNumber(model.context_window)} ctx` : "ctx -"}
@@ -1600,28 +1547,27 @@ export function ProviderUpsertModal({
               })}
             </div>
             <p className="provider-import-hint">
-              {selectedModelCount > 0
-                ? `${tx("保存后会引入")} ${selectedModelCount} ${tx("个上游模型；请前往模型目录创建对外模型、设置统一价格并选择初始线路。")}`
-                : tx("当前没有选择新模型，保存后不会改变 Provider 模型库存。")}
+              {providerImportHintText(selectedModelCount)}
             </p>
               </>
             ) : null}
           </section>
         </div>
+        {localError ? <p className="provider-onboarding-save-error" role="alert">{localError}</p> : null}
         <div className="modal-actions">
           <button className="secondary-button" onClick={onClose} type="button">{tx("取消")}</button>
           {mode === "create" && createStep > 0 ? (
-            <button className="secondary-button" onClick={() => setCreateStep((current) => Math.max(current - 1, 0))} type="button" disabled={loading}>
+            <button className="secondary-button" onClick={() => setCreateStep((current) => current === 3 ? 2 : 0)} type="button" disabled={loading}>
               {tx("上一步")}
             </button>
           ) : null}
-          <button className="button" disabled={loading} type="submit">
+          {mode !== "create" || createStep > 0 ? <button className="button" disabled={loading} type="submit">
             {mode === "create"
               ? createStep === lastCreateStep
-                ? loading ? tx("保存中") : tx(quickAPIConnect ? "新增 Provider" : "保存 Provider")
+                ? loading ? tx("保存中") : tx("添加供应商并引入模型")
                 : tx("下一步")
               : tx("保存")}
-          </button>
+          </button> : null}
         </div>
       </form>
       {accountConfirmation ? (

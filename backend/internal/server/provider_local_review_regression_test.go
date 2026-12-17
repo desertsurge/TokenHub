@@ -55,6 +55,7 @@ func serveLocalHTTPReviewTunnel(t *testing.T, w http.ResponseWriter, r *http.Req
 
 func TestLocalHTTPProxyPinsTargetAndPreservesHost(t *testing.T) {
 	useAutoLocalUpstreams(t)
+	t.Setenv("TOKENHUB_REQUIRE_HTTPS", "true")
 	t.Setenv("TOKENHUB_PROVIDER_UPSTREAM_PROXY_LOCAL", "true")
 	var tunnels, received atomic.Int32
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

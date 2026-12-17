@@ -73,6 +73,10 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 	if !modelAllowedByScopes(privateProject, privateKey, modelName) {
 		return admission, ErrModelNotAllowed
 	}
+	model, err = resolveModelPricingSource(tx, model)
+	if err != nil {
+		return admission, err
+	}
 	keyLimits := privateKey.Limits
 	keyLimits.RateLimitRPM = 0
 	keyLimits.TokenLimitTPM = 0
@@ -113,6 +117,10 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 	}
 	fillMissingKeyQuotaLimitScopes(&minuteLimitScopes, effectiveLimits)
 	now, err := s.databaseNow(tx)
+	if err != nil {
+		return admission, err
+	}
+	periods, err := currentQuotaPeriods(tx, now)
 	if err != nil {
 		return admission, err
 	}
@@ -158,33 +166,33 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 			}
 		}
 	}
-	dayCounter, err := s.quotaBucketForUpdateWithTenant(tx, privateKey.ID, "day", dayBucket(now), privateKey.TenantExternalID)
+	dayCounter, err := s.quotaBucketForUpdateWithTenant(tx, privateKey.ID, "day", periods.Day, privateKey.TenantExternalID)
 	if err != nil {
 		return admission, err
 	}
 	userDayCounter := QuotaBucket{}
 	userMonthCounter := QuotaBucket{}
 	if userPolicy.Enabled() {
-		userDayCounter, err = s.quotaBucketForUpdateWithTenant(tx, userQuotaID, "day", dayBucket(now), privateKey.TenantExternalID, userPolicy.UserID)
+		userDayCounter, err = s.quotaBucketForUpdateWithTenant(tx, userQuotaID, "day", periods.Day, privateKey.TenantExternalID, userPolicy.UserID)
 		if err != nil {
 			return admission, err
 		}
-		userMonthCounter, err = s.quotaBucketForUpdateWithTenant(tx, userQuotaID, "month", monthBucket(now), privateKey.TenantExternalID, userPolicy.UserID)
+		userMonthCounter, err = s.quotaBucketForUpdateWithTenant(tx, userQuotaID, "month", periods.Month, privateKey.TenantExternalID, userPolicy.UserID)
 		if err != nil {
 			return admission, err
 		}
-		historicalDay, err := s.aggregateUserQuotaCounter(tx, userPolicy.UserID, "day", dayBucket(now), privateKey.TenantExternalID)
+		historicalDay, err := s.aggregateUserQuotaCounter(tx, userPolicy.UserID, "day", periods.Day, privateKey.TenantExternalID)
 		if err != nil {
 			return admission, err
 		}
-		historicalMonth, err := s.aggregateUserQuotaCounter(tx, userPolicy.UserID, "month", monthBucket(now), privateKey.TenantExternalID)
+		historicalMonth, err := s.aggregateUserQuotaCounter(tx, userPolicy.UserID, "month", periods.Month, privateKey.TenantExternalID)
 		if err != nil {
 			return admission, err
 		}
 		mergeQuotaCounterMax(&userDayCounter.QuotaCounter, historicalDay)
 		mergeQuotaCounterMax(&userMonthCounter.QuotaCounter, historicalMonth)
 	}
-	monthCounter, err := s.quotaBucketForUpdateWithTenant(tx, privateKey.ID, "month", monthBucket(now), privateKey.TenantExternalID)
+	monthCounter, err := s.quotaBucketForUpdateWithTenant(tx, privateKey.ID, "month", periods.Month, privateKey.TenantExternalID)
 	if err != nil {
 		return admission, err
 	}
@@ -320,7 +328,7 @@ func (s *GormStore) admitCallTransaction(ctx context.Context, tx *gorm.DB, key A
 	if effectiveLimits.TokenLimitTPM > 0 || userPolicy.Enabled() {
 		admission.call.ReservedTokens = maxInt64(tokenReservation, 0)
 	}
-	if err := s.captureMeteringRequest(tx, admission.call); err != nil {
+	if err := s.captureMeteringRequest(tx, admission.call, periods); err != nil {
 		return admission, err
 	}
 	return admission, nil

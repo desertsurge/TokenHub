@@ -23,7 +23,7 @@ func testSubscriptionOAuthRegistrationMigration(t *testing.T, databaseURL string
 		`INSERT INTO audit_events (id, action, created_at) VALUES ('existing-audit', 'test.read', CURRENT_TIMESTAMP)`,
 		`DROP TABLE subscription_oauth_registrations`,
 		`DROP TABLE subscription_oauth_hosts`,
-		`DELETE FROM schema_migrations WHERE version = 10`,
+		`DELETE FROM schema_migrations WHERE name = 'add-subscription-oauth-registrations'`,
 	} {
 		if err := store.db.Exec(statement).Error; err != nil {
 			t.Fatal(err)
@@ -35,7 +35,7 @@ func testSubscriptionOAuthRegistrationMigration(t *testing.T, databaseURL string
 
 	upgraded, err := NewStoreWithDialect(databaseURL, Config{})
 	if err != nil {
-		t.Fatalf("upgrade version 9 database: %v", err)
+		t.Fatalf("upgrade pre-subscription OAuth database: %v", err)
 	}
 	t.Cleanup(func() { _ = upgraded.Close() })
 	if err := VerifySchemaSemantics(t.Context(), databaseURL); err != nil {
@@ -82,7 +82,7 @@ func testSubscriptionOAuthRegistrationMigration(t *testing.T, databaseURL string
 		t.Fatalf("OAuth registration did not survive restart: record = %+v, error = %v", persistedRegistration, err)
 	}
 	var migrationCount int64
-	if err := restarted.db.Raw("SELECT COUNT(*) FROM schema_migrations WHERE version = 10 AND dirty = 0").Scan(&migrationCount).Error; err != nil {
+	if err := restarted.db.Raw("SELECT COUNT(*) FROM schema_migrations WHERE name = 'add-subscription-oauth-registrations' AND dirty = 0").Scan(&migrationCount).Error; err != nil {
 		t.Fatal(err)
 	}
 	if migrationCount != 1 {

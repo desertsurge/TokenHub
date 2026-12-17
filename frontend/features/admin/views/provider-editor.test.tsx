@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Provider, type ProviderCatalogEntry } from "../core/types";
@@ -214,8 +214,8 @@ describe("ProviderUpsertModal", () => {
     expect(await screen.findByText("100/100 个可引入模型")).toBeInTheDocument();
     expect(result.container.querySelectorAll(".model-option")).toHaveLength(100);
     expect(screen.getByText("Upstream Model 100")).toBeInTheDocument();
-    await user.click(result.container.querySelectorAll(".model-option")[0]);
-    await user.click(result.container.querySelectorAll(".model-option")[99]);
+    await user.click(within(result.container.querySelectorAll(".model-option")[0] as HTMLElement).getByRole("checkbox"));
+    await user.click(within(result.container.querySelectorAll(".model-option")[99] as HTMLElement).getByRole("checkbox"));
     expect(screen.getByText("2 个待引入")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "保存" }));
 

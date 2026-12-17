@@ -525,7 +525,7 @@ running
 - `completed`：图片已保存，可读取 `data`
 - `failed`：读取 `error.code` 和 `error.message`
 
-任务只能由同一项目下的 API Key 查询。其他项目查询相同任务 ID 会得到 `404 image_job_not_found`。
+普通 API Key 只能查询自己创建的任务。同一租户、同一用户的企业托管密钥也可查询当前项目内的任务。托管密钥重新绑定项目后，仅原始创建密钥可在原项目、用户和模型权限重新校验通过后查询旧任务。其他密钥查询相同任务 ID 会得到 `404 image_job_not_found`。
 
 异步 Worker 运行在 TokenHub 后端服务内并受并发数与队列容量限制。服务重启时不会恢复此前的 `queued` 或 `running` 任务；这些任务会被标记为 `failed`，错误码为 `image_worker_restarted`，调用方应创建新任务。图片文件保存在 `TOKENHUB_IMAGE_STORAGE_DIR`；服务器部署时必须自行创建该目录、授予后端进程写权限，并将其放在需要的持久化磁盘上。
 

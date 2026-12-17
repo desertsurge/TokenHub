@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"sort"
 	"strings"
-	"time"
 )
 
 func (s *Server) authorizeAdminUser(w http.ResponseWriter, r *http.Request) (AdminUser, bool) {
@@ -58,7 +57,7 @@ func canAdmin(role string, resource string, method string) bool {
 		if write {
 			return resource == "alert" || resource == "security" || resource == "audit" || resource == "admin_audit" || resource == "approval"
 		}
-		return resource == "overview" || resource == "usage" || resource == "audit" || resource == "admin_audit" || resource == "alert" || resource == "security" || resource == "identity_provider" || resource == "approval"
+		return resource == "overview" || resource == "model" || resource == "usage" || resource == "audit" || resource == "admin_audit" || resource == "alert" || resource == "security" || resource == "identity_provider" || resource == "approval"
 	case "team_leader":
 		if resource == "backup" {
 			return false
@@ -66,7 +65,7 @@ func canAdmin(role string, resource string, method string) bool {
 		if write {
 			return resource == "identity" || resource == "project" || resource == "api_key" || resource == "approval" || resource == "playground" || resource == "quota"
 		}
-		return resource == "overview" || resource == "project" || resource == "api_key" || resource == "usage" || resource == "audit" || resource == "identity" || resource == "approval" || resource == "quota"
+		return resource == "overview" || resource == "model" || resource == "project" || resource == "api_key" || resource == "usage" || resource == "audit" || resource == "identity" || resource == "approval" || resource == "quota"
 	case "user":
 		if write {
 			return resource == "api_key" || resource == "playground"
@@ -270,14 +269,6 @@ func (s *Server) linkProjectQuotaPolicy(quota AdminResource, payload map[string]
 	return err
 }
 
-func (s *Server) usageBreakdownForUser(user AdminUser) map[string]any {
-	records := s.filterUsageRecordsForUser(user, s.store.ListUsageRecords())
-	projectsByID := indexProjectsByID(s.store.ListProjects())
-	breakdown := s.usageBreakdownFromRecords(records, projectsByID)
-	breakdown["members"] = s.aggregateUsageByMember(user, records, projectsByID)
-	return breakdown
-}
-
 func indexProjectsByID(projects []Project) map[string]Project {
 	projectsByID := make(map[string]Project, len(projects))
 	for _, project := range projects {
@@ -336,26 +327,7 @@ func (s *Server) aggregateUsageByMember(user AdminUser, records []UsageRecord, p
 		}
 	}
 	for _, record := range records {
-		memberID := strings.TrimSpace(record.AttributedUserID)
-		if !canAttributeUsageToMember(user, usersByID, memberID) {
-			memberID = ""
-		}
-		if memberID == "" {
-			if key, ok := keysByID[record.APIKeyID]; ok {
-				candidate := usageAttributionUserID(key, projectsByID[key.ProjectID])
-				if canAttributeUsageToMember(user, usersByID, candidate) {
-					memberID = candidate
-				}
-			}
-		}
-		if memberID == "" {
-			if project, ok := projectsByID[record.ProjectID]; ok && canAttributeUsageToMember(user, usersByID, project.OwnerUserID) {
-				memberID = project.OwnerUserID
-			}
-		}
-		if memberID == "" {
-			memberID = "unknown"
-		}
+		memberID := usageReportMemberID(user, record, keysByID, projectsByID, usersByID)
 		item, ok := buckets[memberID]
 		if !ok {
 			item = &bucket{Key: memberID, UsedKeyIDs: map[string]bool{}}
@@ -419,48 +391,6 @@ func canAttributeUsageToMember(user AdminUser, usersByID map[string]AdminUser, m
 		return memberRole == "user" || memberRole == "team_leader"
 	}
 	return memberID == user.ID
-}
-
-func (s *Server) usageTimeseriesForUser(user AdminUser, days int) []map[string]any {
-	if days <= 0 {
-		days = 31
-	}
-	if days > 90 {
-		days = 90
-	}
-	now := time.Now().UTC()
-	series := make([]map[string]any, 0, days)
-	indexByDay := map[string]int{}
-	for i := days - 1; i >= 0; i-- {
-		day := now.AddDate(0, 0, -i).Format("2006-01-02")
-		indexByDay[day] = len(series)
-		series = append(series, map[string]any{
-			"date":                day,
-			"request_count":       int64(0),
-			"input_tokens":        int64(0),
-			"cached_input_tokens": int64(0),
-			"output_tokens":       int64(0),
-			"total_tokens":        int64(0),
-			"estimated_cost_usd":  float64(0),
-		})
-	}
-	for _, record := range s.filterUsageRecordsForUser(user, s.store.ListUsageRecords()) {
-		if record.CreatedAt.Before(now.AddDate(0, 0, -days+1)) {
-			continue
-		}
-		day := record.CreatedAt.UTC().Format("2006-01-02")
-		idx, ok := indexByDay[day]
-		if !ok {
-			continue
-		}
-		series[idx]["request_count"] = series[idx]["request_count"].(int64) + 1
-		series[idx]["input_tokens"] = series[idx]["input_tokens"].(int64) + record.InputTokens
-		series[idx]["cached_input_tokens"] = series[idx]["cached_input_tokens"].(int64) + record.CachedInputTokens
-		series[idx]["output_tokens"] = series[idx]["output_tokens"].(int64) + record.OutputTokens
-		series[idx]["total_tokens"] = series[idx]["total_tokens"].(int64) + record.TotalTokens
-		series[idx]["estimated_cost_usd"] = series[idx]["estimated_cost_usd"].(float64) + record.CostUSD
-	}
-	return series
 }
 
 func (s *Server) filterUsageRecordsForUser(user AdminUser, records []UsageRecord) []UsageRecord {
@@ -637,7 +567,7 @@ func (s *Server) accessibleModelsForAdminUser(user AdminUser) []Model {
 			out = append(out, model)
 		}
 	}
-	return out
+	return publicPricedModels(s.store, out)
 }
 
 func (s *Server) activeRoutedModelNameSet() map[string]bool {
@@ -973,7 +903,7 @@ func (s *Server) filterQuotaPoliciesForTeamLeader(user AdminUser, resources []Ad
 			visible = scopeID == user.TeamID
 		case "user":
 			target, ok := s.findAdminUser(scopeID)
-			visible = ok && userHasTeam(target, user.TeamID)
+			visible = scopeID != allUsersQuotaScopeID && ok && userHasTeam(target, user.TeamID)
 			if visible {
 				tenantID := strings.TrimSpace(firstStringField(item.Fields, "tenant_id", "tenant_external_id"))
 				if tenantID != "" {
@@ -1099,7 +1029,7 @@ func (s *Server) canAccessQuotaPolicy(user AdminUser, item AdminResource) bool {
 		return scopeID == user.TeamID
 	case "user":
 		target, ok := s.findAdminUser(scopeID)
-		return ok && userHasTeam(target, user.TeamID)
+		return scopeID != allUsersQuotaScopeID && ok && userHasTeam(target, user.TeamID)
 	case "cost_center", "cost-center":
 		return s.teamCostCenterSet(user.TeamID)[normalizeScopeValue(scopeID)]
 	}
@@ -1145,53 +1075,8 @@ func (s *Server) validateScopedResourceMutation(user AdminUser, kind string, res
 		quotaFields = fields
 		scope := strings.ToLower(strings.TrimSpace(firstStringField(fields, "scope", "scope_type")))
 		if scope == "user" {
-			scopeID := strings.TrimSpace(stringField(fields, "scope_id"))
-			if scopeID == "" {
-				return NewHTTPError(http.StatusBadRequest, "invalid_quota_policy_scope", "User quota policies require a user scope_id")
-			}
-			target, ok := s.findAdminUser(scopeID)
-			if !ok {
-				return NewHTTPError(http.StatusNotFound, "admin_user_not_found", "Quota policy user not found")
-			}
-			resultingStatus := StatusActive
-			if resourceID != "" {
-				existing, err := s.findResource(kind, resourceID)
-				if err != nil {
-					return err
-				}
-				resultingStatus = existing.Status
-			}
-			if req.Status != "" {
-				resultingStatus = req.Status
-			}
-			if target.Status != StatusActive && !strings.EqualFold(strings.TrimSpace(resultingStatus), StatusDisabled) {
-				return NewHTTPError(http.StatusBadRequest, "invalid_quota_policy_scope", "User quota policies require an active user")
-			}
-			if tenantID := strings.TrimSpace(firstStringField(fields, "tenant_id", "tenant_external_id")); tenantID != "" {
-				targetHasTenant, err := s.adminUserHasActiveTenantChecked(target.ID, tenantID)
-				if err != nil {
-					log.Printf("[tokenhub] failed to validate quota target tenant scope user_id=%s tenant_id=%s: %v", target.ID, tenantID, err)
-					return NewHTTPError(http.StatusInternalServerError, "quota_tenant_scope_unavailable", "Tenant membership could not be verified")
-				}
-				if !targetHasTenant {
-					if normalizeAdminRole(user.Role) == "team_leader" {
-						return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage user quotas within an active shared tenant")
-					}
-					return NewHTTPError(http.StatusBadRequest, "invalid_quota_policy_scope", "Tenant-scoped user quotas require an active user membership in the tenant")
-				}
-				if normalizeAdminRole(user.Role) == "team_leader" {
-					actorHasTenant, err := s.adminUserHasActiveTenantChecked(user.ID, tenantID)
-					if err != nil {
-						log.Printf("[tokenhub] failed to validate quota actor tenant scope user_id=%s tenant_id=%s: %v", user.ID, tenantID, err)
-						return NewHTTPError(http.StatusInternalServerError, "quota_tenant_scope_unavailable", "Tenant membership could not be verified")
-					}
-					if !actorHasTenant {
-						return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage user quotas within an active shared tenant")
-					}
-				}
-			}
-			if normalizeAdminRole(user.Role) == "team_leader" && !userHasTeam(target, user.TeamID) {
-				return NewHTTPError(http.StatusForbidden, "quota_forbidden", "Team leader can only manage quotas for users in own team")
+			if err := s.validateUserQuotaPolicyTarget(user, resourceID, req.Status, fields); err != nil {
+				return err
 			}
 		}
 	}
@@ -1287,6 +1172,9 @@ func validProjectMemberRole(role string) bool {
 }
 
 func (s *Server) canManageQuotaPolicy(user AdminUser, item AdminResource) bool {
+	if isDefaultUserQuotaPolicy(item.Fields) {
+		return isPlatformAdminRole(user.Role)
+	}
 	projectID := projectScopedResourceProjectID(item)
 	projects := s.store.ListProjects()
 	memberships := s.store.ListResources("project-members")
