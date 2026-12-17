@@ -5,6 +5,463 @@
   "display_name": "Cohere",
   "models": [
     {
+      "id": "cohere-transcribe-arabic-07-2026",
+      "name": "Cohere Transcribe Arabic",
+      "display_name": "Cohere Transcribe Arabic",
+      "family": "cohere-transcribe",
+      "category": "cohere",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/models",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "evaluation",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "max_input_file_size_label": "25MB",
+        "pricing_source": "https://cohere.com/pricing",
+        "availability_note": "Rate-limited API evaluation; production deployment uses Model Vault.",
+        "pricing_note": "Production Model Vault is billed per instance-hour; native unit prices unverified.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Audio Transcriptions payloads and billing require a dedicated adapter.",
+        "endpoints": "v2/audio/transcriptions"
+      },
+      "release_date": "2026-07-07",
+      "endpoints": "v2/audio/transcriptions"
+    },
+    {
+      "id": "cohere-transcribe-03-2026",
+      "name": "Cohere Transcribe",
+      "display_name": "Cohere Transcribe",
+      "family": "cohere-transcribe",
+      "category": "cohere",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/models",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "evaluation",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "max_input_file_size_label": "25MB",
+        "pricing_source": "https://cohere.com/pricing",
+        "availability_note": "Rate-limited API evaluation; production deployment uses Model Vault.",
+        "pricing_note": "Production Model Vault is billed per instance-hour; native unit prices unverified.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Audio Transcriptions payloads and billing require a dedicated adapter.",
+        "endpoints": "v2/audio/transcriptions"
+      },
+      "release_date": "2026-03-26",
+      "endpoints": "v2/audio/transcriptions"
+    },
+    {
+      "id": "parse-v5.0",
+      "name": "Cohere Parse 5",
+      "display_name": "Cohere Parse 5",
+      "family": "cohere-parse",
+      "category": "cohere",
+      "type": "ocr",
+      "modalities": {
+        "input": [
+          "pdf",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/parse",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "operation": "document_parsing",
+        "input_file_types": "PDF,PPT,JPEG (Base64)",
+        "output_format": "Markdown",
+        "pricing_source": "https://cohere.com/pricing",
+        "pricing_note": "Model Vault per-instance rates must not be converted into token rates; serverless unit price unverified.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Parse API payloads and metering are not implemented.",
+        "endpoints": "v2/parse"
+      },
+      "limit": {
+        "context": 8192
+      },
+      "release_date": "2026-08-27",
+      "endpoints": "v2/parse"
+    },
+    {
+      "id": "tiny-aya-water",
+      "name": "Tiny Aya Water",
+      "display_name": "Tiny Aya Water",
+      "family": "aya",
+      "category": "cohere",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "pricing_note": "Production unit pricing is unverified; API evaluation access and open-weight licenses do not establish unrestricted free production usage.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Chat V2 is documented; compatibility with the configured OpenAI-compatible host adapter has not been verified.",
+        "endpoints": "v2/chat"
+      },
+      "limit": {
+        "context": 8000,
+        "output": 8000
+      },
+      "endpoints": "v2/chat"
+    },
+    {
+      "id": "tiny-aya-fire",
+      "name": "Tiny Aya Fire",
+      "display_name": "Tiny Aya Fire",
+      "family": "aya",
+      "category": "cohere",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "pricing_note": "Production unit pricing is unverified; API evaluation access and open-weight licenses do not establish unrestricted free production usage.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Chat V2 is documented; compatibility with the configured OpenAI-compatible host adapter has not been verified.",
+        "endpoints": "v2/chat"
+      },
+      "limit": {
+        "context": 8000,
+        "output": 8000
+      },
+      "endpoints": "v2/chat"
+    },
+    {
+      "id": "tiny-aya-earth",
+      "name": "Tiny Aya Earth",
+      "display_name": "Tiny Aya Earth",
+      "family": "aya",
+      "category": "cohere",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "pricing_note": "Production unit pricing is unverified; API evaluation access and open-weight licenses do not establish unrestricted free production usage.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Chat V2 is documented; compatibility with the configured OpenAI-compatible host adapter has not been verified.",
+        "endpoints": "v2/chat"
+      },
+      "limit": {
+        "context": 8000,
+        "output": 8000
+      },
+      "endpoints": "v2/chat"
+    },
+    {
+      "id": "tiny-aya-global",
+      "name": "Tiny Aya Global",
+      "display_name": "Tiny Aya Global",
+      "family": "aya",
+      "category": "cohere",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.cohere.com/v2/docs/tiny-aya",
+        "pricing_note": "Production unit pricing is unverified; API evaluation access and open-weight licenses do not establish unrestricted free production usage.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Chat V2 is documented; compatibility with the configured OpenAI-compatible host adapter has not been verified.",
+        "endpoints": "v2/chat"
+      },
+      "limit": {
+        "context": 8000,
+        "output": 8000
+      },
+      "endpoints": "v2/chat"
+    },
+    {
+      "id": "north-small-translate-1-0",
+      "name": "North Small Translate",
+      "display_name": "North Small Translate",
+      "family": "north",
+      "category": "cohere",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/v2/docs/north-small-translate-1.0",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "evaluation",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.cohere.com/v2/docs/north-small-translate-1.0",
+        "pricing_note": "Production unit pricing is unverified; API evaluation access and open-weight licenses do not establish unrestricted free production usage.",
+        "availability_note": "Trial and production API keys are free only within the published rate limits; contact sales for production deployment.",
+        "license": "CC-BY-NC-4.0 (open weights)",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native Cohere Chat V2 is documented; compatibility with the configured OpenAI-compatible host adapter has not been verified.",
+        "endpoints": "v2/chat"
+      },
+      "limit": {
+        "context": 16000,
+        "output": 16000
+      },
+      "release_date": "2026-09-09",
+      "endpoints": "v2/chat"
+    },
+    {
+      "id": "rerank-v4.0-fast",
+      "name": "Cohere Rerank 4 Fast",
+      "display_name": "Cohere Rerank 4 Fast",
+      "family": "cohere-rerank",
+      "type": "rerank",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "score"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/docs/models",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Search-unit billing, not token billing. Exact current serverless USD per search unit could not be verified; do not borrow an aggregator rate.",
+        "pricing_source": "https://cohere.com/pricing",
+        "billing_unit": "search_unit",
+        "search_unit_definition": "One query and up to 100 document chunks; documents longer than 500 tokens including query are split and count as multiple chunks.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support_scope": "text-only"
+      },
+      "limit": {
+        "context": 32000
+      },
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": false,
+      "temperature": false,
+      "category": "cohere",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "embed-v5.0-fast",
+      "name": "Cohere Embed 5 Fast",
+      "display_name": "Cohere Embed 5 Fast",
+      "family": "cohere-embed",
+      "type": "embedding",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "embedding"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/docs/models",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Serverless token price not verified. Public pricing retrieved lists Model Vault instance rates; do not translate those to token rates.",
+        "pricing_source": "https://cohere.com/pricing",
+        "embedding_dimensions": "[256,512,768,1024,1536,2048]",
+        "default_embedding_dimensions": "2048",
+        "embedding_scope_note": "Official model supports multimodal input; TokenHub text-only support must be evaluated separately.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support_scope": "text-only",
+        "embedding_space": "embed-v5.0-fast",
+        "embedding_note": "Text calls only; changing models requires an explicitly compatible vector space or rebuilding the index."
+      },
+      "limit": {
+        "context": 128000
+      },
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": false,
+      "temperature": false,
+      "category": "cohere",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "rerank-v4.0-pro",
+      "name": "Cohere Rerank 4 Pro",
+      "display_name": "Cohere Rerank 4 Pro",
+      "family": "cohere-rerank",
+      "type": "rerank",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "score"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/docs/models",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Search-unit billing, not token billing. Exact current serverless USD per search unit could not be verified; do not borrow an aggregator rate.",
+        "pricing_source": "https://cohere.com/pricing",
+        "billing_unit": "search_unit",
+        "search_unit_definition": "One query and up to 100 document chunks; documents longer than 500 tokens including query are split and count as multiple chunks.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support_scope": "text-only"
+      },
+      "limit": {
+        "context": 32000
+      },
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": false,
+      "temperature": false,
+      "category": "cohere",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "embed-v5.0-pro",
+      "name": "Cohere Embed 5 Pro",
+      "display_name": "Cohere Embed 5 Pro",
+      "family": "cohere-embed",
+      "type": "embedding",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "embedding"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.cohere.com/docs/models",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Serverless token price not verified. Public pricing retrieved lists Model Vault instance rates; do not translate those to token rates.",
+        "pricing_source": "https://cohere.com/pricing",
+        "embedding_dimensions": "[256,512,768,1024,1536,2048]",
+        "default_embedding_dimensions": "2048",
+        "embedding_scope_note": "Official model supports multimodal input; TokenHub text-only support must be evaluated separately.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support_scope": "text-only",
+        "embedding_space": "embed-v5.0-pro",
+        "embedding_note": "Text calls only; changing models requires an explicitly compatible vector space or rebuilding the index."
+      },
+      "limit": {
+        "context": 128000
+      },
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": false,
+      "temperature": false,
+      "category": "cohere",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
       "id": "c4ai-aya-expanse-32b",
       "name": "Aya Expanse 32B",
       "attachment": false,
@@ -151,7 +608,16 @@
         "output": 4000
       },
       "display_name": "Aya Vision 8B",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://docs.cohere.com/docs/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "shutdown_time_note": "The vendor publishes a calendar date; the date boundary is used for new-route eligibility.",
+        "shutdown_at": "2026-04-04T00:00:00Z",
+        "lifecycle_note": "No automatic replacement inferred; this refers only to Cohere hosted API, not third-party open-weight hosting."
+      }
     },
     {
       "id": "command-r-08-2024",
@@ -494,7 +960,16 @@
         "output": 4000
       },
       "display_name": "Aya Expanse 8B",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://docs.cohere.com/docs/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "shutdown_time_note": "The vendor publishes a calendar date; the date boundary is used for new-route eligibility.",
+        "shutdown_at": "2026-04-04T00:00:00Z",
+        "lifecycle_note": "No automatic replacement inferred; this refers only to Cohere hosted API, not third-party open-weight hosting."
+      }
     }
   ]
 }

@@ -226,6 +226,11 @@ func seedDefaultModelCatalog(store Store, catalogFile string) error {
 			model.PricingPeriods = append([]ModelPricingPeriod(nil), existing.PricingPeriods...)
 		}
 		if _, err := store.CreateModelWithRoutes(model, nil); err != nil {
+			// An unavailable operator-selected pricing source must not prevent
+			// startup or be silently cleared by a catalog refresh.
+			if existingByName[model.Name].Metadata[modelPricingModeKey] == "provider" && AsHTTPError(err).Code == "invalid_model_pricing_source" {
+				continue
+			}
 			return fmt.Errorf("seed catalog model %q: %w", model.Name, err)
 		}
 	}
@@ -276,6 +281,7 @@ func seedDefaultOrgResources(store Store) error {
 			"default_timeout":             "120s",
 			"audit_retention":             "180d",
 			"dashboard_timezone":          "UTC",
+			"quota_timezone":              "UTC",
 			"plugin_marketplace_url":      "",
 			"api_key_prefix":              DefaultAPIKeyPrefix,
 			"api_key_random_length":       DefaultAPIKeyRandomLength,

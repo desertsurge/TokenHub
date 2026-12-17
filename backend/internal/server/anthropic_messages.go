@@ -208,15 +208,14 @@ func (s *Server) decodeAnthropicMessagesRequest(w http.ResponseWriter, r *http.R
 	if !ok || len(messages) == 0 {
 		return anthropicMessagesRequest{}, NewHTTPError(http.StatusBadRequest, "missing_messages", "messages are required")
 	}
-	allowSystemMessages := anthropicBetaEnabled(r.Header.Get("anthropic-beta"), anthropicMidConversationSystemBeta)
 	for _, item := range messages {
 		message, ok := item.(map[string]any)
 		if !ok {
 			return anthropicMessagesRequest{}, NewHTTPError(http.StatusBadRequest, "invalid_message", "each message must be an object")
 		}
 		role, _ := message["role"].(string)
-		if role != "user" && role != "assistant" && !(allowSystemMessages && role == "system") {
-			return anthropicMessagesRequest{}, NewHTTPError(http.StatusBadRequest, "invalid_message", "message role must be user or assistant")
+		if role != "user" && role != "assistant" && role != "system" {
+			return anthropicMessagesRequest{}, NewHTTPError(http.StatusBadRequest, "invalid_message", "message role must be user, assistant, or system")
 		}
 		if _, exists := message["content"]; !exists {
 			return anthropicMessagesRequest{}, NewHTTPError(http.StatusBadRequest, "invalid_message", "message content is required")
@@ -236,17 +235,8 @@ func (s *Server) decodeAnthropicMessagesRequest(w http.ResponseWriter, r *http.R
 	}, nil
 }
 
-func anthropicBetaEnabled(header string, target string) bool {
-	for _, beta := range strings.Split(header, ",") {
-		if strings.TrimSpace(beta) == target {
-			return true
-		}
-	}
-	return false
-}
-
 func keyCanAccessModel(store Store, key APIKey, model string) bool {
-	for _, candidate := range store.AccessibleModels(key) {
+	for _, candidate := range accessibleModelMembership(store, key) {
 		if candidate.Name == model || candidate.ID == model {
 			return true
 		}
@@ -434,6 +424,14 @@ func optionalFloat(value any, field string) (*float64, error) {
 	}
 }
 
+func anthropicContentBlockType(block map[string]any) (string, error) {
+	blockType, ok := block["type"].(string)
+	if !ok || strings.TrimSpace(blockType) == "" {
+		return "", NewHTTPError(http.StatusBadRequest, "invalid_content_block", "content block type must be a non-empty string")
+	}
+	return blockType, nil
+}
+
 func anthropicSystemText(value any) (string, error) {
 	switch typed := value.(type) {
 	case string:
@@ -442,8 +440,24 @@ func anthropicSystemText(value any) (string, error) {
 		parts := make([]string, 0, len(typed))
 		for _, item := range typed {
 			block, ok := item.(map[string]any)
-			if !ok || block["type"] != "text" {
-				return "", NewHTTPError(http.StatusBadRequest, "unsupported_content_block", "OpenAI-compatible routes support only text system blocks")
+			if !ok {
+				return "", NewHTTPError(http.StatusBadRequest, "invalid_content_block", "system content blocks must be objects")
+			}
+			blockType, err := anthropicContentBlockType(block)
+			if err != nil {
+				return "", err
+			}
+			if blockType != "text" {
+				// Same reasoning as anthropicToolResultContent: an OpenAI wire
+				// format has no representation for this block, and rejecting the
+				// whole request strands the conversation because the block stays in
+				// history. Claude Code's memory hooks inject non-text system blocks
+				// after context compaction, so degrade them to text instead.
+				//
+				// Rejected before degradation:
+				// return "", NewHTTPError(http.StatusBadRequest, "unsupported_content_block", "OpenAI-compatible routes support only text system blocks")
+				parts = append(parts, fmt.Sprintf("[%s block omitted: this route supports text system blocks only]", blockType))
+				continue
 			}
 			text, ok := block["text"].(string)
 			if !ok {
@@ -562,7 +576,10 @@ func anthropicUserMessageToOpenAI(blocks []map[string]any) ([]ChatMessage, error
 	toolMessages := make([]ChatMessage, 0)
 	contentBlocks := make([]map[string]any, 0, len(blocks))
 	for _, block := range blocks {
-		blockType, _ := block["type"].(string)
+		blockType, err := anthropicContentBlockType(block)
+		if err != nil {
+			return nil, err
+		}
 		switch blockType {
 		case "text", "image":
 			part, err := anthropicBlockToOpenAIContentPart(block)
@@ -590,11 +607,20 @@ func anthropicUserMessageToOpenAI(blocks []map[string]any) ([]ChatMessage, error
 				ToolCallID: toolUseID,
 			})
 		default:
-			return nil, NewHTTPError(
-				http.StatusBadRequest,
-				"unsupported_content_block",
-				fmt.Sprintf("OpenAI-compatible routes do not support user content block type %q", blockType),
-			)
+			// Same reasoning as anthropicToolResultContent: an unrepresentable
+			// block degrades to text so the conversation keeps working, because a
+			// rejected request would stay rejected for every later turn too.
+			//
+			// Rejected before degradation:
+			// return nil, NewHTTPError(
+			// 	http.StatusBadRequest,
+			// 	"unsupported_content_block",
+			// 	fmt.Sprintf("OpenAI-compatible routes do not support user content block type %q", blockType),
+			// )
+			contentBlocks = append(contentBlocks, map[string]any{
+				"type": "text",
+				"text": fmt.Sprintf("[%s block omitted: this route supports text and image content only]", blockType),
+			})
 		}
 	}
 	if content := openAIContentFromParts(contentBlocks); content != nil {
@@ -670,9 +696,24 @@ func anthropicToolResultContent(content any) (any, error) {
 	}
 	parts := make([]map[string]any, 0, len(blocks))
 	for _, block := range blocks {
-		blockType, _ := block["type"].(string)
+		blockType, err := anthropicContentBlockType(block)
+		if err != nil {
+			return nil, err
+		}
 		if blockType != "text" && blockType != "image" {
-			return nil, NewHTTPError(http.StatusBadRequest, "unsupported_tool_result", "OpenAI-compatible routes support text and image tool results")
+			// An OpenAI-compatible upstream has no wire representation for this
+			// block. Claude Code returns a document block for a PDF read, and
+			// rejecting the request would strand the conversation: the block stays
+			// in history, so every later turn fails at the same place. Degrade it
+			// to text the model can reason about instead.
+			//
+			// Rejected before degradation:
+			// return nil, NewHTTPError(http.StatusBadRequest, "unsupported_tool_result", "OpenAI-compatible routes support text and image tool results")
+			parts = append(parts, map[string]any{
+				"type": "text",
+				"text": fmt.Sprintf("[%s block omitted: this route supports text and image tool results only]", blockType),
+			})
+			continue
 		}
 		part, err := anthropicBlockToOpenAIContentPart(block)
 		if err != nil {

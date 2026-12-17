@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { emptyData } from "../domain/catalog";
 import { providerResourceAuthTypeOptionsFromData, providerResourceTypeMetadataFromData } from "../domain/provider-resource-types";
 import { providerResourcePayload, providerResourceToForm } from "./payloads";
-import { accountResourceFieldVisible, exchangeProviderAccountOAuthCode, generateProviderAccountOAuthURL, pluginActionErrorMessage, providerConfig, providerCreateAccountRuntimeFields, providerPluginActionDefaultPayload, providerResourceConfig, providerResourceCredentialRefreshAction, providerResourceDraftDefaults, providerResourceTypeOptionsFromData, runProviderAvailabilityTest, runProviderPluginAction, runProviderResourceCredentialRefreshAction, runProviderResourcePluginAction, unwrapPluginActionData } from "./provider-model-config";
+import { accountResourceFieldVisible, exchangeProviderAccountOAuthCode, generateProviderAccountOAuthURL, pluginActionErrorMessage, providerConfig, providerCreateAccountRuntimeFields, providerPluginActionDefaultPayload, providerResourceConfig, providerResourceCredentialRefreshAction, providerResourceDraftDefaults, providerResourceTypeOptionsFromData, runProviderAvailabilityTest, runProviderCapabilityAction, runProviderPluginAction, runProviderResourceCredentialRefreshAction, runProviderResourcePluginAction, unwrapPluginActionData } from "./provider-model-config";
 
 describe("providerResourceConfig", () => {
   it("keeps provider account runtime fields free of provider-specific plugin options", () => {
@@ -826,8 +826,6 @@ describe("providerResourceConfig", () => {
       subject: "openai_codex",
       metadata: {
         default_payload_json: JSON.stringify({
-          model: "gpt-5.6-luna",
-          reasoning_effort: "medium",
           speed: "standard",
           prompt: "Please respond with one short sentence confirming the Codex connection works.",
         }),
@@ -843,11 +841,12 @@ describe("providerResourceConfig", () => {
 
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
     expect(url).toBe("http://localhost:8080/api/admin/plugins/tokenhub.provider.openai-codex/actions/openai_codex.probe.run");
-    expect(JSON.parse(String(init.body))).toMatchObject({
+    const payload = JSON.parse(String(init.body));
+    expect(payload).not.toHaveProperty("model");
+    expect(payload).not.toHaveProperty("reasoning_effort");
+    expect(payload).toMatchObject({
       provider_id: "prv_codex",
       resource_id: "rsrc_codex",
-      model: "gpt-5.6-luna",
-      reasoning_effort: "medium",
       speed: "standard",
     });
   });
@@ -956,5 +955,18 @@ describe("providerResourceConfig", () => {
     await runProviderAvailabilityTest({ baseURL: "http://localhost:8080", adminToken: "admin-token" }, data.providers[0], data);
 
     expect(fetchMock.mock.calls[0][0]).toBe("http://localhost:8080/api/admin/providers/prv_legacy/test");
+  });
+});
+
+describe("Provider capability resource scope", () => {
+  it("uses descriptor resource metadata without overwriting explicit scope", async () => {
+    const fetchMock = vi.fn().mockImplementation(async () => new Response(JSON.stringify({ data: { status: "pending" } })));
+    vi.stubGlobal("fetch", fetchMock);
+    const api = { baseURL: "http://localhost:8080", adminToken: "synthetic-admin" };
+    const action = { metadata: { provider_resource_type: "subscription_account" } };
+    await runProviderCapabilityAction(api, "subscription", "oauth.start", action, {}, "start");
+    await runProviderCapabilityAction(api, "subscription", "oauth.exchange", action, { resource_type: "explicit_account" }, "exchange");
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1].body))).toEqual({ resource_type: "subscription_account" });
+    expect(JSON.parse(String(fetchMock.mock.calls[1][1].body))).toEqual({ resource_type: "explicit_account" });
   });
 });

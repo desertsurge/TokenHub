@@ -5,6 +5,7 @@ import { findProvider, modelCapabilitySummary, modelPriceSummary, modelRouteDefa
 import { formatTime, modelToForm, routeStrategyLabel } from "../domain/formatting";
 import { providerTypeLabelFromData, resourceTypeLabel } from "../domain/labels";
 import { cacheReadPriceHelpText } from "../domain/model-pricing-policy";
+import { withPricingSourceFields } from "../domain/model-pricing-source";
 import { providerReasoningFieldConfigs, providerReasoningFormValues, providerTypeSupportsReasoningConfig } from "../domain/provider-reasoning";
 import { availableProviderModelSelectOptions } from "../domain/provider-model-selection";
 import { defaultProviderResourceTypeMetadata, isProviderAccountResourceForData, isProviderAccountResourceType, isProviderAccountResourceTypeForData, providerResourceAPIKeyType, providerResourceAuthTypeOptionsFromData, providerResourceTypeMetadataForResource, providerResourceTypeMetadataFromData, providerResourceTypeOptionOrder, providerTypeHasPluginMetadata } from "../domain/provider-resource-types";
@@ -15,10 +16,10 @@ import { ModelNameCell, ModelRouteProviders, providerTypeOptionsFromData, Status
 export function providerConfig(): ResourceConfig<Provider> {
   return {
     view: "providers",
-    title: "Provider 渠道",
-    eyebrow: "Provider 列表",
-    description: "Provider 是上游渠道实例；先选择并引入它实际提供的模型，再分别维护渠道成本、对外模型和路由。",
-    createLabel: "新增 Provider",
+    title: "供应商",
+    eyebrow: "供应商列表",
+    description: "选择供应商，配置连接并引入它提供的模型。",
+    createLabel: "添加供应商",
     columns: [
       { key: "name", label: "名称", render: (item, ctx) => providerDisplayName(item, ctx.providerResources) },
       { key: "type", label: "类型", render: (item, ctx) => providerTypeLabelFromData(ctx, providerDisplayType(item, ctx.providerResources)) },
@@ -77,6 +78,9 @@ export function providerResourceFieldConfigs(provider?: Provider): FieldConfig[]
     { key: "name", label: "名称", required: true },
     { key: "resource_type", label: "账号类型", type: "select", optionsFromData: providerResourceTypeOptionsFromData, required: true },
     { key: "auth_type", label: "认证方式", type: "select", optionsFromData: providerResourceAuthTypeOptionsFromData, visible: accountResourceFieldVisible },
+    { key: "session_json", label: "订阅会话 JSON", type: "textarea", visible: accountResourceFieldVisible, help: "仅粘贴本人授权的完整会话 JSON；将加密保存，保存后不会再次显示。" },
+    { key: "client_id", label: "OAuth Client ID", visible: accountResourceFieldVisible },
+    { key: "client_secret", label: "OAuth 客户端密钥", type: "password", autoComplete: "new-password", visible: accountResourceFieldVisible },
     { key: "access_token", label: "访问 Token", type: "password", autoComplete: "new-password", visible: accountResourceFieldVisible, help: "账号 OAuth access token 或 PAT；保存后不会再次显示。" },
     { key: "refresh_token", label: "刷新 Token", type: "password", autoComplete: "new-password", visible: accountResourceFieldVisible, help: "可选，保存到加密凭据中，用于后续自动刷新能力。" },
     { key: "id_token", label: "ID Token", type: "textarea", autoComplete: "off", visible: accountResourceFieldVisible, help: "可选。填写后会自动提取账号邮箱、账号 ID、组织 ID 和计划类型。" },
@@ -250,7 +254,7 @@ export async function generateProviderAccountOAuthURL(ctx: ApiContext, actions: 
 	throw new Error(tx("该 Provider 插件未声明账号授权动作。"));
 }
 
-export async function exchangeProviderAccountOAuthCode(ctx: ApiContext, actions: PluginActionDescriptor[], providerType: string, payload: { session_id: string; state: string; code: string }) {
+export async function exchangeProviderAccountOAuthCode(ctx: ApiContext, actions: PluginActionDescriptor[], providerType: string, payload: { session_id: string; state: string; code: string; client_id?: string }) {
 	const exchangeAction = providerPluginActionForCapability(actions, providerType, "oauth.exchange");
 	if (exchangeAction) {
 		const actionPayload = providerPluginOAuthPayload(exchangeAction, { ...payload });
@@ -337,9 +341,11 @@ export async function runProviderCapabilityAction<T>(
   payload: Record<string, unknown>,
   fallbackLabel: string,
 ): Promise<T> {
+  const resourceType = action?.metadata?.provider_resource_type?.trim();
+  const actionPayload = resourceType && !("resource_type" in payload) ? { ...payload, resource_type: resourceType } : payload;
   const resp = await adminFetch(ctx, providerCapabilityActionPath(providerType, capability), {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify(actionPayload),
   });
   if (!resp.ok) throw new Error(await readPluginActionError(resp, action, fallbackLabel));
   return unwrapPluginActionData<T>(await resp.json());
@@ -395,20 +401,21 @@ export function providerCreateAccountResourceFields() {
     .map((field) => field.key === "name" ? { ...field, label: "账号资源名称" } : field);
 }
 
-export function providerCreateAccountRuntimeFields() {
+export function providerCreateAccountRuntimeFields(requiresBaseURL = true) {
   const keys = new Set(["base_url", "group", "priority", "weight", "rate_limit_rpm", "token_limit_tpm", "max_concurrency", "system_prompt_transform_policy", "claude_code_attribution_policy", "status"]);
   return providerResourceFieldConfigs()
     .filter((field) => keys.has(field.key))
-    .map((field) => field.key === "base_url" ? { ...field, required: true } : field);
+    .map((field) => field.key === "base_url" ? { ...field, required: requiresBaseURL } : field);
 }
 
 export function providerCreateAccountManualTokenFields() {
-  const keys = new Set(["access_token", "refresh_token", "id_token", "account_id", "organization_id", "plan_type"]);
+  const keys = new Set(["session_json", "client_id", "client_secret", "access_token", "refresh_token", "id_token", "account_id", "organization_id", "plan_type"]);
   return providerResourceFieldConfigs().filter((field) => keys.has(field.key));
 }
 
 export function providerAccountTokenSummary(values: Record<string, string>) {
   const items: string[] = [];
+  if (values.session_json?.trim()) items.push("已回填订阅会话");
   if (values.access_token?.trim()) items.push("已回填访问 Token");
   if (values.refresh_token?.trim()) items.push("已回填刷新 Token");
   if (values.id_token?.trim()) items.push("已回填 ID Token");
@@ -466,6 +473,11 @@ export function providerResourceDefaults(provider: Provider, data?: AppData) {
 
 export function assertProviderAccountResourceReady(values: Record<string, string>) {
   if (isProviderAccountResourceType(values.resource_type)) {
+    if (values.session_json?.trim()) {
+      const session: unknown = JSON.parse(values.session_json);
+      if (!session || typeof session !== "object" || Array.isArray(session)) throw new Error(tx("订阅会话必须是 JSON 对象。"));
+      return;
+    }
     if (values.access_token?.trim() || values.refresh_token?.trim() || values.id_token?.trim()) return;
     throw new Error(tx("请先完成账号授权回填，或在高级选项中手动粘贴 Token。"));
   }
@@ -479,7 +491,7 @@ export function modelConfig(): ResourceConfig<Model> {
     view: "models",
     title: "模型目录",
     eyebrow: "对外模型列表",
-    description: "维护客户端调用的统一模型名、能力和对外价格；不同 Provider 线路共享同一套对外定价。",
+    description: "维护客户端调用的统一模型名、能力和定价方式；可独立定价或跟随指定上游。",
     createLabel: "新增模型",
     columns: [
       { key: "name", label: "对外模型", render: (item, ctx) => <ModelNameCell model={item} data={ctx} /> },
@@ -490,7 +502,7 @@ export function modelConfig(): ResourceConfig<Model> {
       { key: "price", label: "对外统一价", render: (item) => modelPriceSummary(item) },
       { key: "status", label: "状态", render: (item) => <StatusPill status={item.status} /> },
     ],
-    fields: [
+    fields: withPricingSourceFields([
       { key: "name", label: "对外模型 ID", required: true, readOnlyOnEdit: true },
       { key: "display_name", label: "显示名称" },
       {
@@ -507,9 +519,10 @@ export function modelConfig(): ResourceConfig<Model> {
       },
       { key: "category", label: "模型类型", type: "select", options: modelCategoryFormOptions(), required: true },
       { key: "family", label: "系列", required: true },
-      { key: "modality", label: "能力", type: "select", options: ["chat", "embedding", "image", "video", "audio", "ocr", "rerank"], required: true },
+      { key: "modality", label: "能力", type: "select", options: ["chat", "embedding", "image", "video", "audio", "ocr", "rerank", "decision"], required: true },
       { key: "input_modalities", label: "输入模态", type: "tag-select", options: ["text", "image", "video", "audio", "pdf"], help: "选择模型实际支持的输入类型。" },
       { key: "context_window", label: "上下文窗口", type: "number" },
+      { key: "pricing_mode", label: "对外定价方式", type: "select", options: ["custom", "provider"], visible: (values) => values.modality === "chat" },
       { key: "input_price_usd_per_1m", label: "对外输入价 USD/1M", type: "number", help: "用于客户端用量计费和额度；实际 Provider 成本在 Provider 模型库存中单独维护。" },
       {
         key: "cache_read_price_usd_per_1m",
@@ -544,6 +557,11 @@ export function modelConfig(): ResourceConfig<Model> {
         visible: (values) => values.modality !== "embedding",
       },
       { key: "output_price_usd_per_1m", label: "对外输出价 USD/1M", type: "number" },
+      { key: "search_unit_price_usd", label: "搜索单元价格 USD/次", type: "number", visible: (values) => values.modality === "rerank" },
+      { key: "text_price_usd", label: "文本价格（按计价单位）", type: "number", step: "any", visible: (values) => values.modality === "audio" },
+      { key: "text_price_quantum", label: "文本计价单位（字符数）", type: "number", placeholder: "例如 10000", visible: (values) => values.modality === "audio" },
+      { key: "text_price_metric", label: "文本计数规则", type: "select", options: ["codepoint", "cjk_double", "utf8_bytes"], visible: (values) => values.modality === "audio" },
+      { key: "retrieval_pricing_confirmed", label: "确认检索模型收费配置（包含免费价格）", type: "boolean", visible: (values) => values.modality === "rerank" || values.modality === "embedding" },
       { key: "embedding_price_usd_per_1m", label: "对外 Embedding 价 USD/1M", type: "number" },
       {
         key: "pricing_periods",
@@ -556,7 +574,7 @@ export function modelConfig(): ResourceConfig<Model> {
       { key: "capabilities", label: "能力标签，逗号分隔" },
       { key: "supported_parameters", label: "支持参数，逗号分隔" },
       { key: "status", label: "状态", type: "select", options: ["active", "disabled"], required: true },
-    ],
+    ]),
     list: (ctx) => ctx.models,
     create: (ctx, values) => adminMutate(ctx, "/api/admin/models", "POST", modelPayload(values)),
     update: (ctx, item, values) => adminMutate(ctx, `/api/admin/models/${encodeURIComponent(item.name)}`, "PATCH", modelPayload(values, item.metadata)),

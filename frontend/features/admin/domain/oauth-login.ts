@@ -5,6 +5,21 @@ export type OAuthLoginResult = {
 
 export type OAuthCallbackLocation = Pick<Location, "hash" | "search">;
 
+export function safeOAuthLoginErrorCode(error: string): string {
+  switch (error) {
+    case "provider_error":
+    case "missing_code":
+    case "identity_provider_not_found":
+    case "token_exchange_failed":
+    case "userinfo_failed":
+    case "user_sync_failed":
+    case "session_failed":
+      return error;
+    default:
+      return "unknown_error";
+  }
+}
+
 export type PendingOAuthLogin = {
   baseURL: string;
   codeVerifier: string;
@@ -95,14 +110,16 @@ export function buildOAuthLoginStartURL(
   returnURL: string,
   codeChallenge?: string,
 ): string {
-  const target = new URL(`${baseURL.replace(/\/$/, "")}/api/admin/auth/oauth/start`);
-  target.searchParams.set("id", providerID);
-  target.searchParams.set("return_url", returnURL);
+  // Built as a string because the deployment may configure a relative API base;
+  // `new URL()` rejects those before it can be resolved against the page origin.
+  const params = new URLSearchParams();
+  params.set("id", providerID);
+  params.set("return_url", returnURL);
   if (codeChallenge) {
-    target.searchParams.set("code_challenge", codeChallenge);
-    target.searchParams.set("code_challenge_method", "S256");
+    params.set("code_challenge", codeChallenge);
+    params.set("code_challenge_method", "S256");
   }
-  return target.toString();
+  return `${baseURL.replace(/\/$/, "")}/api/admin/auth/oauth/start?${params}`;
 }
 
 function isOAuthCodeVerifier(value: string | undefined): value is string {

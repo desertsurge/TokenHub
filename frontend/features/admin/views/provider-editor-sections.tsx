@@ -1,3 +1,5 @@
+import { ProviderRerankFields } from "./provider-rerank-fields";
+import { ProviderEmbeddingFields } from "./provider-embedding-fields";
 import { useState } from "react";
 import { type ApiContext, type ProviderResource } from "../core/types";
 import { providerTypeLabel } from "../domain/labels";
@@ -104,9 +106,10 @@ export function ProviderAdvancedFields({
   onUpdate,
   accountIntegration,
   creating = false,
+  idReadOnly = !creating,
   idPlaceholder,
   providerTypeOptions = [],
-}: ProviderEditSectionProps & { accountIntegration: boolean; creating?: boolean; idPlaceholder?: string; providerTypeOptions?: ProviderTypeOption[] }) {
+}: ProviderEditSectionProps & { accountIntegration: boolean; creating?: boolean; idReadOnly?: boolean; idPlaceholder?: string; providerTypeOptions?: ProviderTypeOption[] }) {
   const effectiveProviderTypeOptions = providerTypeOptions.length > 0 ? providerTypeOptions : providerTypeOptionsForCurrentValue(values.type);
   const showReasoningCompatibility = providerTypeSupportsReasoningConfig(effectiveProviderTypeOptions, values.type);
   return (
@@ -116,9 +119,9 @@ export function ProviderAdvancedFields({
           <span>Provider ID</span>
           <input
             value={values.id ?? ""}
-            readOnly={!creating}
+            readOnly={idReadOnly}
             placeholder={idPlaceholder}
-            onChange={creating ? (event) => onUpdate("id", event.target.value) : undefined}
+            onChange={!idReadOnly ? (event) => onUpdate("id", event.target.value) : undefined}
           />
         </label>
         <label className="field">
@@ -143,6 +146,8 @@ export function ProviderAdvancedFields({
           <input value={values.priority ?? "10"} type="number" onChange={(event) => onUpdate("priority", event.target.value)} />
         </label>
       </div>
+      {!accountIntegration ? <ProviderRerankFields values={values} onUpdate={onUpdate} /> : null}
+      {!accountIntegration ? <ProviderEmbeddingFields values={values} onUpdate={onUpdate} /> : null}
       {showReasoningCompatibility ? <details className="provider-account-runtime">
         <summary>
           <strong>{tx("Provider 推理参数兼容")}</strong>

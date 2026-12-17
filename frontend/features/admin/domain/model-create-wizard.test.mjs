@@ -52,6 +52,8 @@ test("reference model templates expose only unpublished built-in catalog models"
 test("a reference template pre-fills the external model contract", () => {
   assert.deepEqual(externalModelTemplateValues(models[0]), {
     name: "qwen-max",
+    pricing_mode: "custom",
+    pricing_provider_model_id: "",
     category: "qwen",
     family: "qwen",
     modality: "chat",
@@ -63,6 +65,11 @@ test("a reference template pre-fills the external model contract", () => {
     cache_write_1h_price_usd_per_1m: "",
     output_price_usd_per_1m: "6",
     embedding_price_usd_per_1m: "",
+    search_unit_price_usd: "",
+    text_price_usd: "",
+    text_price_quantum: "",
+    text_price_metric: "codepoint",
+    retrieval_pricing_confirmed: "false",
     pricing_periods: "",
     capabilities: "chat, tools",
     supported_parameters: "temperature",
@@ -71,4 +78,26 @@ test("a reference template pre-fills the external model contract", () => {
     initial_provider_models: "",
     status: "active",
   });
+});
+
+test("retrieval template prices preserve explicit free and native unit values", () => {
+  const values = externalModelTemplateValues({ name: "rerank", family: "cohere", modality: "rerank", metadata: { search_unit_price_usd: "0.002", retrieval_pricing_confirmed: "true" } });
+  assert.equal(values.search_unit_price_usd, "0.002");
+  assert.equal(values.retrieval_pricing_confirmed, "true");
+});
+
+test("speech template prices preserve an explicit zero rate and its character unit", () => {
+  const values = externalModelTemplateValues({
+    name: "speech", family: "test", modality: "audio",
+    metadata: { text_price_usd: "0", text_price_quantum: "10000", text_price_metric: "cjk_double" },
+  });
+  assert.equal(values.text_price_usd, "0");
+  assert.equal(values.text_price_quantum, "10000");
+  assert.equal(values.text_price_metric, "cjk_double");
+});
+
+test("unverified reference prices require explicit client pricing", () => {
+  const values = externalModelTemplateValues({ name: "regional-model", family: "test", modality: "chat", input_price_usd_per_1m: 0, output_price_usd_per_1m: 0, metadata: { pricing_status: "unverified" } });
+  assert.equal(values.input_price_usd_per_1m, "");
+  assert.equal(values.output_price_usd_per_1m, "");
 });

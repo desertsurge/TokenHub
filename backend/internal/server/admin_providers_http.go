@@ -44,7 +44,11 @@ func (s *Server) handleAdminProvidersPost(w http.ResponseWriter, r *http.Request
 		writeError(w, r, err)
 		return
 	}
-	created := s.store.AddProvider(provider)
+	created, err := s.store.CreateProvider(provider)
+	if err != nil {
+		writeError(w, r, err)
+		return
+	}
 	result := ProviderCreateResult{
 		Provider:      created,
 		CatalogSource: catalogSource,
@@ -58,7 +62,12 @@ func (s *Server) handleAdminProviderMonitoring(w http.ResponseWriter, r *http.Re
 	if _, ok := s.requireAdmin(w, r, "provider", r.Method); !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"data": s.providerMonitoringSnapshots(r.Context(), "")})
+	snapshots, err := s.providerMonitoringSnapshots(r.Context())
+	if err != nil {
+		writeError(w, r, NewHTTPError(http.StatusServiceUnavailable, "provider_monitoring_unavailable", "Provider monitoring is temporarily unavailable"))
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"data": snapshots})
 }
 
 func (s *Server) handleAdminProviderCatalogGet(w http.ResponseWriter, r *http.Request) {
@@ -367,7 +376,7 @@ func (s *Server) importSelectedProviderCatalogModels(providerID string, catalog 
 		if !selected[model.ID] {
 			continue
 		}
-		s.store.AddProviderModel(providerModelFromCatalog(providerID, model))
+		s.store.AddProviderModel(providerModelFromCatalog(providerID, catalogModelWithProvenance(model, catalog.ID)))
 		imported++
 	}
 	return imported
@@ -661,6 +670,8 @@ func (s *Server) serveAdminProviderTestConnection(w http.ResponseWriter, r *http
 		if err == nil {
 			catalog, err = s.discoverProviderCatalogFromCreateRequest(ctx, user, req)
 		}
+	} else if strings.TrimSpace(req.Type) == ProviderDify {
+		catalog, err = s.difyConnectionTestCatalog(ctx, req)
 	} else {
 		catalog, err = s.discoverProviderCatalogFromCreateRequest(ctx, user, req)
 	}
@@ -703,11 +714,28 @@ func (s *Server) serveAdminProviderPatch(w http.ResponseWriter, r *http.Request,
 		writeError(w, r, NewHTTPError(http.StatusNotFound, "provider_not_found", "Provider not found"))
 		return
 	}
+	// Snapshot before merging: omitted request options can alias current.Options.
+	catalogMetadata := map[string]string{}
+	for _, key := range []string{"catalog_id", "catalog_source", "doc_url"} {
+		if value, exists := current.Options[key]; exists {
+			catalogMetadata[key] = value
+		}
+	}
 	mergeProviderPatchRequest(&req, current)
+	preserveCatalog := req.PreserveCatalog && req.Type == current.Type
 	provider, catalog, catalogSource, err := s.providerFromCreateRequest(r.Context(), req)
 	if err != nil {
 		writeError(w, r, err)
 		return
+	}
+	if preserveCatalog {
+		for _, key := range []string{"catalog_id", "catalog_source", "doc_url"} {
+			if value, exists := catalogMetadata[key]; exists {
+				provider.Options[key] = value
+			} else {
+				delete(provider.Options, key)
+			}
+		}
 	}
 	if err := validateSelectedProviderModelCosts(catalog, req.SelectedModels); err != nil {
 		writeError(w, r, err)
@@ -928,61 +956,7 @@ func (s *Server) serveAdminProviderResourceImport(w http.ResponseWriter, r *http
 }
 
 func (s *Server) serveAdminModelsGet(w http.ResponseWriter, user AdminUser) {
-	writeJSON(w, http.StatusOK, map[string]any{"data": s.accessibleModelsForAdminUser(user)})
-}
-
-func (s *Server) serveAdminModelsPost(w http.ResponseWriter, r *http.Request, user AdminUser) {
-	var req struct {
-		Model
-		Routes []ModelRoute `json:"routes"`
-	}
-	if err := s.decodeJSON(w, r, &req); err != nil {
-		writeError(w, r, err)
-		return
-	}
-	req.Model.Name = strings.TrimSpace(req.Model.Name)
-	if req.Model.Name == "" {
-		writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_model", "name is required"))
-		return
-	}
-	priorities := routePriorityByModel(s.store.ListRoutes())
-	seenRoutes := existingProviderModelRouteSet(s.store.ListRoutes())
-	preparedRoutes := make([]ModelRoute, 0, len(req.Routes))
-	for _, route := range req.Routes {
-		route.ModelName = req.Model.Name
-		route.ProviderID = strings.TrimSpace(route.ProviderID)
-		route.ProviderModel = strings.TrimSpace(route.ProviderModel)
-		if route.ProviderID == "" || route.ProviderModel == "" {
-			writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_route", "provider_id and provider_model are required"))
-			return
-		}
-		if err := s.validateRouteAdapterForModel(route, &req.Model); err != nil {
-			writeError(w, r, err)
-			return
-		}
-		if err := s.validateImportedProviderModel(route); err != nil {
-			writeError(w, r, err)
-			return
-		}
-		routeKey := providerModelRouteKey(route.ProviderID, route.ProviderModel, route.ModelName)
-		if seenRoutes[routeKey] {
-			writeError(w, r, NewHTTPError(http.StatusConflict, "model_route_conflict", "This external model is already mapped to the selected provider model"))
-			return
-		}
-		seenRoutes[routeKey] = true
-		if route.Priority <= 0 {
-			route.Priority = takeNextRoutePriority(priorities, route.ModelName)
-		}
-		preparedRoutes = append(preparedRoutes, route)
-	}
-	req.Model = withExternalModelRole(req.Model)
-	model, err := s.store.CreateModelWithRoutes(req.Model, preparedRoutes)
-	if err != nil {
-		writeError(w, r, NewHTTPError(http.StatusInternalServerError, "model_create_failed", "Failed to create model and initial routes"))
-		return
-	}
-	s.recordAdminAudit(r, user, "create", "model", model.Name, "", model)
-	writeJSON(w, http.StatusCreated, model)
+	writeJSON(w, http.StatusOK, map[string]any{"data": modelPricingViews(s.accessibleModelsForAdminUser(user))})
 }
 
 func (s *Server) handleAdminModelsRestoreDefaults(w http.ResponseWriter, r *http.Request) {
@@ -1008,7 +982,7 @@ func (s *Server) handleAdminModelsRestoreDefaults(w http.ResponseWriter, r *http
 	})
 	writeJSON(w, http.StatusOK, map[string]any{
 		"restored": len(models),
-		"data":     s.accessibleModelsForAdminUser(user),
+		"data":     modelPricingViews(s.accessibleModelsForAdminUser(user)),
 	})
 }
 
@@ -1292,6 +1266,9 @@ func (s *Server) validateRouteAdapterForModel(route ModelRoute, pendingModel *Mo
 	descriptor, ok := s.adapterRegistry.Describe(provider.Type)
 	if !ok {
 		return NewHTTPError(http.StatusBadRequest, "provider_adapter_missing", "Route provider adapter is not registered")
+	}
+	if err := s.validateRetrievalRoute(route, pendingModel, provider); err != nil {
+		return err
 	}
 	if err := s.validateRouteModelProtocol(route.ModelName, pendingModel, descriptor); err != nil {
 		return err

@@ -5,6 +5,151 @@
   "display_name": "Mistral",
   "models": [
     {
+      "id": "mistral-ocr-4-1",
+      "name": "Mistral OCR 4.1",
+      "display_name": "Mistral OCR 4.1",
+      "family": "mistral-ocr",
+      "category": "mistral",
+      "type": "ocr",
+      "modalities": {
+        "input": [
+          "pdf",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.mistral.ai/models/ocr-4-1",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "operation": "ocr",
+        "ga_date": "2026-08-31",
+        "pricing_source": "https://docs.mistral.ai/models/ocr-4-1",
+        "billing_unit": "page,annotated_page",
+        "usd_per_thousand_pages": "4",
+        "usd_per_thousand_annotated_pages": "5",
+        "pricing_note": "Native USD per 1000 pages or annotated pages; not token pricing.",
+        "context_limit_status": "unverified",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: native OCR page extraction, annotations and per-page billing are not implemented.",
+        "endpoints": "ocr"
+      },
+      "release_date": "2026-07-16",
+      "endpoints": "ocr"
+    },
+    {
+      "id": "zai-glm-5-3",
+      "name": "Z.ai GLM 5.3 (Mistral)",
+      "display_name": "Z.ai GLM 5.3 (Mistral)",
+      "family": "glm",
+      "category": "mistral",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [
+        "max_tokens",
+        "tools",
+        "response_format"
+      ],
+      "metadata": {
+        "upstream_source": "https://docs.mistral.ai/models/zai-glm-5-3",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "reference",
+        "pricing_source": "https://docs.mistral.ai/models/zai-glm-5-3",
+        "billing_unit": "input_tokens,output_tokens,cache_read_tokens",
+        "pricing_note": "Mistral-hosted USD per million token list rates. Do not substitute the Z.AI direct price.",
+        "release_date_note": "Mistral changelog records GA on September 28; the model card dates the upstream model September 15.",
+        "endpoints": "chat/completions",
+        "reasoning_controls_status": "unverified"
+      },
+      "limit": {
+        "context": 1000000,
+        "output": 128000
+      },
+      "release_date": "2026-09-28",
+      "cost": {
+        "input": 1.4,
+        "output": 4.4,
+        "cache_read": 0.14
+      },
+      "tool_call": true,
+      "structured_output": true,
+      "endpoints": "chat/completions"
+    },
+    {
+      "id": "mistral-large-4",
+      "name": "Mistral Large 4",
+      "display_name": "Mistral Large 4",
+      "family": "mistral",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.mistral.ai/models/mistral-large-4-0",
+        "verified_at": "2026-10-10",
+        "availability": "preview",
+        "pricing_note": "USD per million tokens, launch promotion 50% off for two weeks from October 6. List rates input 1.36, output 4.18, cached input 0.14; exact promotion end instant not published.",
+        "pricing_source": "https://docs.mistral.ai/resources/changelogs",
+        "list_prices_usd_per_million_tokens": "{\"input\":1.36,\"output\":4.18,\"cache_read\":0.14}",
+        "reasoning_effort_options": "none,high",
+        "reasoning_source": "https://docs.mistral.ai/studio/conversations/reasoning",
+        "output_limit_status": "unverified",
+        "context_limit_label": "1M",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "reasoning_supported": "true",
+        "endpoints": "chat/completions",
+        "reference_token_prices": "{\"input\":0.68,\"output\":2.09,\"cache_read\":0.07}",
+        "pricing_status": "unverified"
+      },
+      "limit": {
+        "context": 1000000
+      },
+      "reasoning": {
+        "supported": true
+      },
+      "tool_call": true,
+      "category": "mistral",
+      "last_updated": "2026-10-10",
+      "supported_parameters": [
+        "max_tokens"
+      ],
+      "endpoints": "chat/completions",
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "high"
+          ]
+        }
+      ]
+    },
+    {
       "id": "codestral-latest",
       "name": "Codestral (latest)",
       "family": "codestral",
@@ -102,7 +247,14 @@
         "output": 0.25
       },
       "display_name": "Mistral 7B",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "devstral-small-2507",
@@ -136,7 +288,14 @@
         "output": 0.3
       },
       "display_name": "Devstral Small",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "ministral-3b-latest",
@@ -302,7 +461,14 @@
         "output": 0.3
       },
       "display_name": "Mistral Small 3.2",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "ministral-8b-latest",
@@ -368,7 +534,14 @@
         "output": 6
       },
       "display_name": "Mixtral 8x22B",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "mistral-medium-latest",
@@ -436,7 +609,14 @@
         "output": 0.3
       },
       "display_name": "Devstral Small 2505",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "magistral-small",
@@ -591,7 +771,14 @@
         "output": 0.7
       },
       "display_name": "Mixtral 8x7B",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "devstral-latest",
@@ -703,7 +890,14 @@
         "output": 2
       },
       "display_name": "Mistral Medium 3",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "mistral-large-2411",
@@ -736,7 +930,14 @@
         "output": 6
       },
       "display_name": "Mistral Large 2.1",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "mistral-medium-2508",
@@ -770,7 +971,14 @@
         "output": 2
       },
       "display_name": "Mistral Medium 3.1",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "open-mistral-nemo",
@@ -906,7 +1114,14 @@
         "output": 2
       },
       "display_name": "Devstral 2",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "labs-devstral-small-2512",
@@ -941,7 +1156,14 @@
         "output": 0
       },
       "display_name": "Devstral Small 2",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     },
     {
       "id": "pixtral-12b",
@@ -1043,7 +1265,14 @@
         "output": 2
       },
       "display_name": "Devstral Medium",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://docs.mistral.ai/models",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "lifecycle_note": "Exact IDs appear in the combined deprecated/retired table; shutdown dates not established in this review. Do not mark all retired."
+      }
     }
   ]
 }

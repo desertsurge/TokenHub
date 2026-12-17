@@ -6,7 +6,8 @@ import { stringifyValue } from "../domain/entities";
 import { identityProviderIconLabel } from "../domain/labels";
 import { buildOAuthLoginStartURL, createOAuthLoginPKCE, oauthLoginStartErrorMessage } from "../domain/oauth-login";
 import { LanguageSelect } from "../i18n/language-switcher";
-import { activeLanguage, type AppLanguage, tx } from "../i18n/runtime";
+import { type AppLanguage, formatTranslationTemplate, tx } from "../i18n/runtime";
+import { withBasePath } from "@/lib/base-path";
 
 export const identityProviderIconOptions = [
   "auto",
@@ -378,7 +379,7 @@ export function identityProviderLoginURL(baseURL: string, provider: LoginIdentit
 
 export function currentOAuthReturnURL() {
   if (typeof window === "undefined") return viewRoutes.overview;
-  return `${window.location.origin}${viewRoutes.overview}`;
+  return `${window.location.origin}${withBasePath(viewRoutes.overview)}`;
 }
 
 export function loginIdentityProviderDisplayName(provider: LoginIdentityProvider) {
@@ -530,11 +531,15 @@ export function identityProviderTemplateLabel(templateKey: string) {
 }
 
 export function identityProviderTemplateHelp(template: IdentityProviderTemplate) {
-  if (template.key === "generic_oidc") return "适合标准 OIDC 服务，填写 Issuer 后一般可自动发现端点。";
-  if (template.key === "custom_oauth2") return "适合非标准 OAuth2 服务，需要确认授权、Token 和用户信息端点。";
-  if (activeLanguage === "en") return `Best for ${tx(template.label)} enterprise apps; common endpoints and claims are prefilled.`;
-  if (activeLanguage === "ja") return `${tx(template.label)} の企業アプリ向けです。一般的なエンドポイントと Claim を事前入力します。`;
-  return `适合 ${template.label} 企业应用，常用端点和 Claim 已预置。`;
+  if (template.key === "generic_oidc") {
+    return tx("适合标准 OIDC 服务，填写 Issuer 后一般可自动发现端点。");
+  }
+  if (template.key === "custom_oauth2") {
+    return tx("适合非标准 OAuth2 服务，需要确认授权、Token 和用户信息端点。");
+  }
+  return formatTranslationTemplate(tx("适合 {name} 企业应用，常用端点和 Claim 已预置。"), {
+    name: tx(template.label),
+  });
 }
 
 export function GoogleBrandIcon({ size = 15 }: { size?: number }) {
@@ -665,7 +670,7 @@ function LoginUtilityActions({
       {showBrand ? (
         <div className="login-brand-lockup">
           <span className="login-brand-mark" aria-hidden="true">
-            <img src="/brand/tokenhub-logo.png" alt="" />
+            <img src={withBasePath("/brand/tokenhub-logo.png")} alt="" />
           </span>
           <span className="login-brand-copy">
             <strong>Token<span>Hub</span></strong>
@@ -724,12 +729,13 @@ export function LoginView({
     identityProviders.length === 3 ? "count-3" : "",
   ].filter(Boolean).join(" ");
   const headlineParts = tx("统一管理企业 {ai} Token").split("{ai}");
-  const dashboardPreviewSrc =
+  const dashboardPreviewSrc = withBasePath(
     theme === "dark"
       ? "/brand/login-dashboard-dark.png"
       : language === "zh-CN"
         ? "/brand/login-dashboard-zh.png"
-        : "/brand/login-dashboard-en.png";
+        : "/brand/login-dashboard-en.png",
+  );
   const featureCards = [
     { title: tx("智能路由"), detail: tx("选对模型，效果更优"), className: "route", icon: <Route size={31} strokeWidth={2.25} /> },
     { title: tx("权限管控"), detail: tx("精细分配，安全可控"), className: "shield", icon: <ShieldCheck size={32} strokeWidth={2.15} /> },

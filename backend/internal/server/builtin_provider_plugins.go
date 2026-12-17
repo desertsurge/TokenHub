@@ -86,6 +86,8 @@ func registerBuiltinProviderAdapters(registry *AdapterRegistry, adapters map[str
 			[]string{"gpt-5", "gpt-5-mini", "gpt-4.1-mini", "text-embedding-3-small"},
 		),
 		capabilities: []AdapterCapability{
+			AdapterCapabilityMedia,
+			AdapterCapabilityTranscription,
 			AdapterCapabilityChat,
 			AdapterCapabilityChatStream,
 			AdapterCapabilityResponses,
@@ -105,11 +107,14 @@ func registerBuiltinProviderAdapters(registry *AdapterRegistry, adapters map[str
 		reasoningConfigurable:      boolPointer(true),
 		managedHeaders:             []string{"api-key", "x-api-key", "openai-organization", "openai-project"},
 		capabilities: []AdapterCapability{
+			AdapterCapabilityMedia,
+			AdapterCapabilityTranscription,
 			AdapterCapabilityChat,
 			AdapterCapabilityChatStream,
 			AdapterCapabilityResponses,
 			AdapterCapabilityResponseStream,
 			AdapterCapabilityEmbeddings,
+			AdapterCapabilityRerank,
 			AdapterCapabilityProbe,
 		},
 	}); err != nil {
@@ -273,9 +278,44 @@ func registerBuiltinProviderAdapters(registry *AdapterRegistry, adapters map[str
 			[]string{"gemini-2.5-pro", "gemini-2.5-flash"},
 		),
 		capabilities: []AdapterCapability{
+			AdapterCapabilityGeminiMedia,
 			AdapterCapabilityChat,
 			AdapterCapabilityChatStream,
 			AdapterCapabilityEmbeddings,
+			AdapterCapabilityProbe,
+		},
+	}); err != nil {
+		return err
+	}
+	if err := register("tokenhub.provider.typesafe", "TypeSafe", typeSafeBuiltinAdapter(adapters[providerTypeSafe])); err != nil {
+		return err
+	}
+	if err := register("tokenhub.provider.dify", "Dify", builtinProviderAdapter{
+		providerType: ProviderDify,
+		adapter:      adapters[ProviderDify],
+		// One provider maps to one Dify app, so the base URL is wherever that
+		// app runs and the model inventory is whatever the administrator
+		// declares; there is nothing to discover upstream.
+		catalogEntry: builtinProviderPluginCatalogEntry(
+			"dify",
+			"Dify",
+			ProviderDify,
+			"",
+			"https://docs.dify.ai",
+			[]string{"custom"},
+			nil,
+		),
+		// Provider-level testing validates the app key through the parameters
+		// probe; dify providers are created through the admin API without a
+		// Provider Resource, so the resource-batch path has nothing to run.
+		managementActions: []builtinProviderPluginCapability{
+			{id: "dify.provider.probe.run", capability: "provider.probe.run", subject: ProviderDify},
+			{id: "dify.models.preview", capability: "models.preview", subject: ProviderDify},
+		},
+		capabilities: []AdapterCapability{
+			AdapterCapabilityChat,
+			AdapterCapabilityChatStream,
+			AdapterCapabilityModels,
 			AdapterCapabilityProbe,
 		},
 	}); err != nil {
@@ -296,15 +336,24 @@ func registerBuiltinProviderAdapters(registry *AdapterRegistry, adapters map[str
 				AdapterCapabilityProbe,
 			},
 		}
+		if adapterType == "qwen" || adapterType == "local" {
+			adapter.capabilities = append(adapter.capabilities, AdapterCapabilityRerank)
+		}
+		if adapterType == "local" {
+			adapter.capabilities = append(adapter.capabilities, AdapterCapabilityTranscription)
+		}
 		if adapterType == "deepseek" {
 			adapter.preserveReasoningContent = boolPointer(true)
-			adapter.responsesModelAllowlist = []string{"deepseek-v4-flash", "deepseek-v4-pro"}
+			adapter.responsesModelAllowlist = []string{"deepseek-flash", "deepseek-v4-flash", "deepseek-v4-pro"}
 		}
 		if err := register("tokenhub.provider."+adapterType, adapterType, adapter); err != nil {
 			return err
 		}
 	}
-	return nil
+	if err := registerBuiltinSubscriptionProviders(register, adapters); err != nil {
+		return err
+	}
+	return registerBuiltinSubscriptionWorkerProviders(register, adapters)
 }
 
 func registerBuiltinProviderCatalogPlugins(registry *pluginmeta.Registry) {

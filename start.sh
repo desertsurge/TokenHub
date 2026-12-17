@@ -9,6 +9,7 @@ FRONTEND_DIR="$ROOT_DIR/frontend"
 # single source for both the defaults applied below and the environment handed to the
 # backend process, so a new variable is added in one place.
 BACKEND_VAR_DEFAULTS=(
+  "GOMEMLIMIT=2GiB"
   "TOKENHUB_ENV=dev"
   "TOKENHUB_HTTP_ADDR=:8080"
   "TOKENHUB_PUBLIC_BASE_URL=http://localhost:8080"
@@ -36,6 +37,8 @@ BACKEND_VAR_DEFAULTS=(
   "TOKENHUB_UPSTREAM_STREAM_IDLE_TIMEOUT_SECONDS=300"
   "TOKENHUB_MAX_JSON_REQUEST_BYTES=8388608"
   "TOKENHUB_MAX_MULTIMODAL_REQUEST_BYTES=33554432"
+  "TOKENHUB_AUDIT_PAYLOAD_SCAN_KB=256"
+  "TOKENHUB_AUDIT_PAYLOAD_MAX_KB=64"
   "TOKENHUB_IN_FLIGHT_LEASE_TTL_SECONDS=300"
   "TOKENHUB_CLUSTER_LOCK_TTL_SECONDS=180"
   "TOKENHUB_BILLING_REDIS_URL="
@@ -44,6 +47,7 @@ BACKEND_VAR_DEFAULTS=(
   "TOKENHUB_SEMANTIC_ROUTING_PROJECTS="
   "TOKENHUB_TYPESAFE_API_KEY="
   "TOKENHUB_TYPESAFE_MODEL=jev-1.13.0"
+  "TOKENHUB_TYPESAFE_BASE_URL=https://api.typesafe.ai/v1"
   "TOKENHUB_SEMANTIC_ROUTING_TIMEOUT_MS=1000"
   "TOKENHUB_CACHE_AFFINITY_ENABLED=false"
   "TOKENHUB_CACHE_AFFINITY_MODELS="
@@ -74,12 +78,20 @@ for var_entry in "${BACKEND_VAR_DEFAULTS[@]}"; do
   fi
 done
 
-# The variables below stay out of BACKEND_VAR_DEFAULTS because neither is a plain
+# The variables below stay out of BACKEND_VAR_DEFAULTS because none is a plain
 # default. TOKENHUB_DATABASE_URL must keep its empty value rather than gain one: if it
 # is not explicitly set in the shell, backend's godotenv loads it from backend/.env, so
 # PostgreSQL config there can take effect, and passing an empty value would override it.
 # If neither exists, backend falls back to its own default (SQLite).
 TOKENHUB_DATABASE_URL="${TOKENHUB_DATABASE_URL:-}"
+# The provider catalog pair also has to keep an explicitly empty value. The deployment
+# documentation offers an empty TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL as the air-gapped
+# setting that serves only the bundled catalog, and zero for
+# TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS as the switch that disables the daily
+# scheduler. The loop above substitutes on an empty value, so a single hyphen is used
+# here: only an unset variable takes the default.
+TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL="${TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL-https://raw.githubusercontent.com/ThinkInAIXYZ/PublicProviderConf/dev/dist/all.json}"
+TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS="${TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS-86400}"
 # TOKENHUB_API_BASE_URL is derived: it falls back through NEXT_PUBLIC_API_BASE_URL to
 # the public base URL resolved above, so it has to be assigned after the loop.
 TOKENHUB_API_BASE_URL="${TOKENHUB_API_BASE_URL:-${NEXT_PUBLIC_API_BASE_URL:-$TOKENHUB_PUBLIC_BASE_URL}}"
@@ -160,7 +172,19 @@ cleanup() {
 trap cleanup INT TERM EXIT
 
 GO_CMD="$(find_go)"
+require_command node
 require_command npm
+node - "$ROOT_DIR/.nvmrc" <<'NODE'
+const fs = require("node:fs");
+const required = fs.readFileSync(process.argv[2], "utf8").trim();
+const current = process.versions.node.split(".").map(Number);
+const minimum = required.split(".").map(Number);
+const difference = current.map((value, index) => value - minimum[index]).find(value => value !== 0) ?? 0;
+if (difference < 0) {
+  console.error(`Node.js ${required} or newer is required for the console and bundled subscription adapters.`);
+  process.exit(1);
+}
+NODE
 
 if [ ! -d "$FRONTEND_DIR/node_modules" ]; then
   log "Frontend dependencies not found, running npm install"
@@ -185,6 +209,13 @@ log "Starting backend: $TOKENHUB_HTTP_ADDR"
   if [ -n "$TOKENHUB_DATABASE_URL" ]; then
     backend_env+=(TOKENHUB_DATABASE_URL="$TOKENHUB_DATABASE_URL")
   fi
+  # Both are always passed, including empty and zero: those values are the documented
+  # off switches, so dropping the variable here would silently restore the public
+  # upstream and the daily scheduler.
+  backend_env+=(
+    TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL="$TOKENHUB_PROVIDER_CATALOG_UPSTREAM_URL"
+    TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS="$TOKENHUB_PROVIDER_CATALOG_SYNC_INTERVAL_SECONDS"
+  )
   exec env "${backend_env[@]}" "$BACKEND_BIN"
 ) &
 BACKEND_PID=$!
@@ -192,9 +223,11 @@ BACKEND_PID=$!
 log "Starting frontend: http://localhost:$FRONTEND_PORT"
 (
   cd "$FRONTEND_DIR"
-  exec env \
-    TOKENHUB_API_BASE_URL="$TOKENHUB_API_BASE_URL" \
-    "$NEXT_BIN" dev --hostname "$FRONTEND_HOST" --port "$FRONTEND_PORT"
+  frontend_env=(TOKENHUB_API_BASE_URL="$TOKENHUB_API_BASE_URL")
+  if [ "${TOKENHUB_FRONTEND_BASE_PATH+x}" = x ]; then
+    frontend_env+=(TOKENHUB_FRONTEND_BASE_PATH="$TOKENHUB_FRONTEND_BASE_PATH")
+  fi
+  exec env "${frontend_env[@]}" "$NEXT_BIN" dev --hostname "$FRONTEND_HOST" --port "$FRONTEND_PORT"
 ) &
 FRONTEND_PID=$!
 

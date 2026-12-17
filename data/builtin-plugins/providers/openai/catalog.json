@@ -5,8 +5,787 @@
   "display_name": "OpenAI",
   "models": [
     {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "display_name": "GPT-6.2 Sol",
+      "family": "gpt",
+      "category": "openai",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "release_date": "2026-11-17",
+      "last_updated": "2026-11-19",
+      "supported_parameters": [],
+      "metadata": {
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "verified_at": "2026-11-19",
+        "catalog_reviewed_at": "2026-11-19",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+        "release_date": "2026-11-17",
+        "max_output_tokens": "128000",
+        "max_input_tokens": "922000",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "reasoning_effort_options": "low,medium,high,xhigh,max",
+        "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6.2-sol",
+        "reference_token_prices": "{\"input\":2,\"output\":10,\"cache_read\":0.1,\"cache_write_30m\":2.5,\"cache_write_12h\":5}",
+        "pricing_note": "Standard USD per million tokens up to 272000 input tokens. Above that threshold input and cache rates double and output is multiplied by 1.5 for the full request. Other processing tiers are separate.",
+        "context_price_threshold_tokens": "272000",
+        "migration_source": "https://developers.openai.com/api/docs/guides/latest-model",
+        "reasoning_note": "Reasoning effort none is rejected. Tool calling requires Responses.",
+        "chat_tools_requires_reasoning_effort": "unsupported",
+        "sampling_note": "Sampling controls are unsupported with reasoning.",
+        "call_support": "unsupported",
+        "call_support_scope": "catalog-only",
+        "support_note": "Catalog only: validate GPT-6.2 Responses continuation and tool semantics before publishing the model.",
+        "endpoints": "responses,chat/completions"
+      },
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "tool_call": true,
+      "temperature": false,
+      "endpoints": "responses,chat/completions"
+    },
+    {
+      "id": "gpt-6.3-astra",
+      "name": "GPT-6.3 Astra",
+      "display_name": "GPT-6.3 Astra",
+      "family": "gpt",
+      "category": "openai",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "release_date": "2026-12-11",
+      "last_updated": "2026-12-12",
+      "supported_parameters": [],
+      "endpoints": "responses,chat/completions",
+      "metadata": {
+        "availability": "active",
+        "lifecycle_status": "active",
+        "verified_at": "2026-12-12",
+        "catalog_reviewed_at": "2026-12-12",
+        "release_date": "2026-12-11",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+        "endpoints": "responses,chat/completions",
+        "max_input_tokens": "922000",
+        "max_output_tokens": "128000",
+        "upstream_reasoning_effort_options": "low,medium,high,xhigh,max",
+        "reasoning_note": "Responses persistent reasoning is a separate beta mode. Omit effort, include the clock tool and set reasoning.experimental.persistent.deadline to 24h.",
+        "persistent_reasoning_source": "https://developers.openai.com/api/docs/guides/persistent-reasoning",
+        "modality_note": "Responses accepts input_audio. Use the video_read tool with an input_video_reference for video understanding. Output is text.",
+        "pricing_status": "unverified",
+        "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6.3-astra",
+        "reference_token_prices": "{\"input\":8,\"cache_read\":0.4,\"cache_write_30m\":10,\"cache_write_12h\":20,\"output\":40}",
+        "context_price_threshold_tokens": "272000",
+        "pricing_tiers": "[{\"prompt_tokens_gt\":272000,\"input\":16,\"cache_read\":0.8,\"cache_write_30m\":20,\"cache_write_12h\":40,\"output\":60}]",
+        "pricing_note": "Standard USD per million tokens, input / cached input / output: 8 / 0.40 / 40 up to 272,000 input tokens, then 16 / 0.80 / 60 for the entire request. Cache writes (30m / 12h) are 10 / 20 or 20 / 40 respectively. Subscription allowances are separate.",
+        "call_support": "unsupported",
+        "call_support_scope": "catalog-only",
+        "support_note": "Validate account access, media, persistent reasoning and tiered billing before publishing an API-key route."
+      },
+      "capabilities": [
+        "chat",
+        "reasoning",
+        "tool_call"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "display_name": "GPT-6.2 Astra",
+      "family": "gpt",
+      "category": "openai",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "release_date": "2026-11-17",
+      "last_updated": "2026-11-19",
+      "supported_parameters": [],
+      "metadata": {
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "verified_at": "2026-11-19",
+        "catalog_reviewed_at": "2026-11-19",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+        "release_date": "2026-11-17",
+        "max_output_tokens": "128000",
+        "max_input_tokens": "922000",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "reasoning_effort_options": "low,medium,high,xhigh,max",
+        "pricing_source": "https://developers.openai.com/api/docs/models/gpt-6.2-astra",
+        "reference_token_prices": "{\"input\":8,\"output\":40,\"cache_read\":0.4,\"cache_write_30m\":10,\"cache_write_12h\":20}",
+        "pricing_note": "Standard USD per million tokens up to 272000 input tokens. Above that threshold input and cache rates double and output is multiplied by 1.5 for the full request. Other processing tiers are separate.",
+        "context_price_threshold_tokens": "272000",
+        "migration_source": "https://developers.openai.com/api/docs/guides/latest-model",
+        "reasoning_note": "Reasoning effort none is rejected. Tool calling requires Responses.",
+        "chat_tools_requires_reasoning_effort": "unsupported",
+        "sampling_note": "Sampling controls are unsupported with reasoning.",
+        "call_support": "unsupported",
+        "call_support_scope": "catalog-only",
+        "support_note": "Catalog only: validate GPT-6.2 Responses continuation and tool semantics before publishing the model.",
+        "endpoints": "responses,chat/completions"
+      },
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "tool_call": true,
+      "temperature": false,
+      "endpoints": "responses,chat/completions"
+    },
+    {
+      "id": "gpt-live-transcribe",
+      "name": "gpt-live-transcribe",
+      "display_name": "gpt-live-transcribe",
+      "family": "gpt-audio",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/all",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "call_support": "unsupported",
+        "endpoints": "realtime/transcription_sessions",
+        "support_note": "Requires an audio or live-session adapter and native-unit billing.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "category": "openai",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "gpt-audio-1.5",
+      "name": "gpt-audio-1.5",
+      "display_name": "gpt-audio-1.5",
+      "family": "gpt-audio",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/all",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "call_support": "unsupported",
+        "endpoints": "chat/completions",
+        "support_note": "Requires an audio or live-session adapter and native-unit billing.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "category": "openai",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "gpt-realtime-2.1-mini",
+      "name": "gpt-realtime-2.1-mini",
+      "display_name": "gpt-realtime-2.1-mini",
+      "family": "gpt-audio",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/all",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "call_support": "unsupported",
+        "endpoints": "realtime",
+        "support_note": "Requires an audio or live-session adapter and native-unit billing.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "category": "openai",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "gpt-realtime-2.1",
+      "name": "gpt-realtime-2.1",
+      "display_name": "gpt-realtime-2.1",
+      "family": "gpt-audio",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/all",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "call_support": "unsupported",
+        "endpoints": "realtime",
+        "support_note": "Requires an audio or live-session adapter and native-unit billing.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "category": "openai",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "gpt-live-1",
+      "name": "gpt-live-1",
+      "display_name": "gpt-live-1",
+      "family": "gpt-audio",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio",
+          "text"
+        ],
+        "output": [
+          "audio",
+          "text"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/all",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "call_support": "unsupported",
+        "endpoints": "live/sessions",
+        "support_note": "Requires an audio or live-session adapter and native-unit billing.",
+        "pricing_note": "Voice session $0.05/minute billed per second; backend model and tools billed separately.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "category": "openai",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "gpt-image-2.5-flare",
+      "name": "GPT Image 2.5 Flare",
+      "display_name": "GPT Image 2.5 Flare",
+      "family": "gpt-image",
+      "type": "image",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "image"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-image-2.5-flare",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Text input $5/MTok (cached $1.25); image input $8/MTok (cached $2); image output $30/MTok. Separate modality pricing must be configured; a flat text rate is not an image cost estimate.",
+        "quality_options": "auto,low,medium,high,xhigh,max",
+        "endpoints": "images/generations,images/edits",
+        "call_support": "unsupported",
+        "support_note": "Catalog-only until image modality billing and quality contracts are validated.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "supported_parameters": [
+        "size",
+        "quality"
+      ],
+      "category": "openai",
+      "last_updated": "2026-10-10"
+    },
+    {
+      "id": "gpt-image-2.5-sunburst",
+      "name": "GPT Image 2.5 Sunburst",
+      "display_name": "GPT Image 2.5 Sunburst",
+      "family": "gpt-image",
+      "type": "image",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "image"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-image-2.5-sunburst",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_note": "Text input $5/MTok (cached $1.25); image input $8/MTok (cached $2); image output $30/MTok. Separate modality pricing must be configured; a flat text rate is not an image cost estimate.",
+        "quality_options": "auto,low,medium,high,xhigh,max",
+        "endpoints": "images/generations,images/edits",
+        "call_support": "unsupported",
+        "support_note": "Catalog-only until image modality billing and quality contracts are validated.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active"
+      },
+      "supported_parameters": [
+        "size",
+        "quality"
+      ],
+      "category": "openai",
+      "last_updated": "2026-10-10"
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "display_name": "GPT-6 Luna",
+      "family": "gpt",
+      "type": "chat",
+      "attachment": true,
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "knowledge": "2026-05-18",
+      "last_updated": "2026-10-10",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "cost": {
+        "input": 0.1,
+        "output": 0.5,
+        "cache_read": 0.01,
+        "cache_write": 0.125,
+        "tiers": [
+          {
+            "input": 0.2,
+            "output": 0.75,
+            "cache_read": 0.02,
+            "cache_write": 0.25,
+            "tier": {
+              "type": "context",
+              "size": 272000
+            }
+          }
+        ]
+      },
+      "extra_capabilities": {
+        "reasoning": {
+          "supported": true,
+          "default_enabled": true,
+          "mode": "effort",
+          "effort": "medium",
+          "effort_options": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "visibility": "hidden"
+        }
+      },
+      "endpoints": "responses,chat/completions",
+      "description": "Use Responses for tools with reasoning. Chat Completions tool calling requires reasoning_effort=none. Sampling parameters are unsupported while reasoning is enabled.",
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6-luna",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "endpoints": "responses,chat/completions",
+        "max_output_tokens": "128000",
+        "reference_token_prices": "{\"input\":0.1,\"output\":0.5,\"cache_read\":0.01,\"cache_write\":0.125,\"tiers\":[{\"input\":0.2,\"output\":0.75,\"cache_read\":0.02,\"cache_write\":0.25,\"tier\":{\"type\":\"context\",\"size\":272000}}]}",
+        "pricing_status": "unverified",
+        "catalog_price_reference": "true",
+        "pricing_note": "Short-context Standard reference rates only. Above 272000 input tokens, input/cache rates double and output rates increase by 50%. Confirm applicable rates or constrain input length before publishing; tier notes do not configure billing."
+      },
+      "category": "openai",
+      "supported_parameters": [
+        "max_tokens",
+        "max_output_tokens",
+        "max_completion_tokens",
+        "top_p",
+        "tool_choice",
+        "parallel_tool_calls",
+        "text",
+        "logprobs",
+        "top_logprobs",
+        "include",
+        "truncation",
+        "service_tier",
+        "safety_identifier",
+        "prompt_cache_options",
+        "prompt_cache_retention",
+        "max_tool_calls",
+        "stream_options",
+        "store"
+      ],
+      "request_parameter_profile": "openai-chat-responses-v1",
+      "reasoning_effort_default": "medium",
+      "sampling_requires_reasoning_effort": "none",
+      "chat_tools_requires_reasoning_effort": "none"
+    },
+    {
+      "id": "gpt-6-sol",
+      "name": "GPT-6 Sol",
+      "display_name": "GPT-6 Sol",
+      "family": "gpt",
+      "type": "chat",
+      "attachment": true,
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "knowledge": "2026-04-20",
+      "last_updated": "2026-10-10",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cache_read": 0.2,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input": 4,
+            "output": 15,
+            "cache_read": 0.4,
+            "cache_write": 5,
+            "tier": {
+              "type": "context",
+              "size": 272000
+            }
+          }
+        ]
+      },
+      "extra_capabilities": {
+        "reasoning": {
+          "supported": true,
+          "default_enabled": true,
+          "mode": "effort",
+          "effort": "medium",
+          "effort_options": [
+            "none",
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "visibility": "hidden"
+        }
+      },
+      "endpoints": "responses,chat/completions",
+      "description": "Use Responses for tools with reasoning. Chat Completions tool calling requires reasoning_effort=none. Sampling parameters are unsupported while reasoning is enabled.",
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6-sol",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "endpoints": "responses,chat/completions",
+        "max_output_tokens": "128000",
+        "reference_token_prices": "{\"input\":2,\"output\":10,\"cache_read\":0.2,\"cache_write\":2.5,\"tiers\":[{\"input\":4,\"output\":15.0,\"cache_read\":0.4,\"cache_write\":5.0,\"tier\":{\"type\":\"context\",\"size\":272000}}]}",
+        "pricing_status": "unverified",
+        "catalog_price_reference": "true",
+        "pricing_note": "Short-context Standard reference rates only. Above 272000 input tokens, input/cache rates double and output rates increase by 50%. Confirm applicable rates or constrain input length before publishing; tier notes do not configure billing."
+      },
+      "category": "openai",
+      "supported_parameters": [
+        "max_tokens",
+        "max_output_tokens",
+        "max_completion_tokens",
+        "top_p",
+        "tool_choice",
+        "parallel_tool_calls",
+        "text",
+        "logprobs",
+        "top_logprobs",
+        "include",
+        "truncation",
+        "service_tier",
+        "safety_identifier",
+        "prompt_cache_options",
+        "prompt_cache_retention",
+        "max_tool_calls",
+        "stream_options",
+        "store"
+      ],
+      "request_parameter_profile": "openai-chat-responses-v1",
+      "reasoning_effort_default": "medium",
+      "sampling_requires_reasoning_effort": "none",
+      "chat_tools_requires_reasoning_effort": "none"
+    },
+    {
+      "id": "gpt-6.1-sol",
+      "name": "GPT-6.1 Sol",
+      "display_name": "GPT-6.1 Sol",
+      "family": "gpt",
+      "type": "chat",
+      "attachment": true,
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ]
+        }
+      ],
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": false,
+      "knowledge": "2026-04-30",
+      "last_updated": "2026-10-16",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 1050000,
+        "output": 128000
+      },
+      "cost": {
+        "input": 2,
+        "output": 10,
+        "cache_read": 0.1,
+        "cache_write": 2.5,
+        "tiers": [
+          {
+            "input": 4,
+            "output": 15,
+            "cache_read": 0.2,
+            "cache_write": 5,
+            "tier": {
+              "type": "context",
+              "size": 272000
+            }
+          }
+        ]
+      },
+      "extra_capabilities": {
+        "reasoning": {
+          "supported": true,
+          "default_enabled": true,
+          "mode": "effort",
+          "effort": "medium",
+          "effort_options": [
+            "low",
+            "medium",
+            "high",
+            "xhigh",
+            "max"
+          ],
+          "visibility": "hidden"
+        }
+      },
+      "endpoints": "responses,chat/completions",
+      "description": "Tool calling requires Responses; Chat Completions supports requests without tools. Sampling parameters are unsupported while reasoning is enabled.",
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6.1-sol",
+        "verified_at": "2026-10-16",
+        "availability": "active",
+        "catalog_reviewed_at": "2026-10-16",
+        "lifecycle_status": "active",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "endpoints": "responses,chat/completions",
+        "max_output_tokens": "128000",
+        "reference_token_prices": "{\"input\":2,\"output\":10,\"cache_read\":0.1,\"cache_write\":2.5,\"tiers\":[{\"input\":4,\"output\":15.0,\"cache_read\":0.2,\"cache_write\":5.0,\"tier\":{\"type\":\"context\",\"size\":272000}}]}",
+        "pricing_status": "unverified",
+        "catalog_price_reference": "true",
+        "pricing_note": "Short-context Standard reference rates only. Above 272000 input tokens, input/cache rates double and output rates increase by 50%. Confirm applicable rates or constrain input length before publishing; tier notes do not configure billing.",
+        "ultrafast_source": "https://developers.openai.com/api/docs/guides/ultrafast-mode",
+        "ultrafast_pricing_source": "https://developers.openai.com/api/docs/pricing?latest-pricing=ultrafast",
+        "ultrafast_regions": "US,EU,global",
+        "ultrafast_reference_prices": "{\"currency\":\"USD\",\"unit\":\"million_tokens\",\"short\":{\"input\":12,\"cache_read\":0.6,\"cache_write\":15,\"output\":60},\"long\":{\"input\":24,\"cache_read\":1.2,\"cache_write\":30,\"output\":90},\"long_context_above\":272000}",
+        "ultrafast_note": "Responses service_tier=ultrafast requires separate rate limits and configured billing. These conditional list rates do not change saved Standard prices."
+      },
+      "category": "openai",
+      "supported_parameters": [
+        "max_tokens",
+        "max_output_tokens",
+        "max_completion_tokens",
+        "tool_choice",
+        "parallel_tool_calls",
+        "text",
+        "include",
+        "truncation",
+        "service_tier",
+        "safety_identifier",
+        "prompt_cache_options",
+        "prompt_cache_retention",
+        "max_tool_calls",
+        "stream_options",
+        "store"
+      ],
+      "request_parameter_profile": "openai-chat-responses-v1",
+      "reasoning_effort_default": "medium",
+      "sampling_requires_reasoning_effort": "none",
+      "chat_tools_requires_reasoning_effort": "unsupported"
+    },
+    {
       "id": "gpt-6-astra",
-      "supported_parameters": ["max_tokens", "max_completion_tokens", "max_output_tokens"],
       "name": "GPT-6 Astra",
       "display_name": "GPT-6 Astra",
       "family": "gpt",
@@ -32,7 +811,7 @@
       "structured_output": true,
       "temperature": false,
       "knowledge": "2026-04-30",
-      "last_updated": "2026-09-07",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -80,6 +859,24 @@
           ],
           "visibility": "hidden"
         }
+      },
+      "supported_parameters": [
+        "max_tokens",
+        "max_completion_tokens",
+        "max_output_tokens"
+      ],
+      "metadata": {
+        "pricing_status": "unverified",
+        "catalog_price_reference": "true",
+        "catalog_reviewed_at": "2026-10-16",
+        "verified_at": "2026-10-16",
+        "pricing_note": "Short-context Standard reference rates only. Above 272000 input tokens, input/cache rates double and output rates increase by 50%. Confirm applicable rates or constrain input length before publishing; tier notes do not configure billing.",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-6-astra",
+        "ultrafast_source": "https://developers.openai.com/api/docs/guides/ultrafast-mode",
+        "ultrafast_pricing_source": "https://developers.openai.com/api/docs/pricing?latest-pricing=ultrafast",
+        "ultrafast_regions": "US,global",
+        "ultrafast_reference_prices": "{\"currency\":\"USD\",\"unit\":\"million_tokens\",\"short\":{\"input\":60,\"cache_read\":6,\"cache_write\":75,\"output\":300},\"long\":{\"input\":120,\"cache_read\":12,\"cache_write\":150,\"output\":450},\"long_context_above\":272000}",
+        "ultrafast_note": "Responses service_tier=ultrafast requires separate rate limits and configured billing. These conditional list rates do not change saved Standard prices."
       }
     },
     {
@@ -162,20 +959,35 @@
           "text"
         ],
         "output": [
-          "text"
+          "embedding"
         ]
       },
       "open_weights": false,
       "limit": {
-        "context": 8191,
-        "output": 3072
+        "context": 8191
       },
       "cost": {
         "input": 0.13,
         "output": 0
       },
       "display_name": "text-embedding-3-large",
-      "type": "embedding"
+      "type": "embedding",
+      "supported_parameters": [
+        "dimensions",
+        "encoding_format"
+      ],
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/text-embedding-3-large",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "embedding_dimensions": "3072",
+        "embedding_space": "text-embedding-3-large",
+        "pricing_status": "reference",
+        "pricing_note": "Standard API input-token rate; changing embedding models requires a compatible vector space or rebuilding the index.",
+        "endpoints": "embeddings"
+      },
+      "endpoints": "embeddings"
     },
     {
       "id": "gpt-5.2-pro",
@@ -347,7 +1159,15 @@
         "cache_read": 0
       },
       "display_name": "GPT-3.5-turbo",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5-pro",
@@ -422,7 +1242,7 @@
       "temperature": true,
       "knowledge": "2023-09",
       "release_date": "2024-05-13",
-      "last_updated": "2024-08-06",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -444,7 +1264,21 @@
         "cache_read": 1.25
       },
       "display_name": "GPT-4o",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4o",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference",
+        "alias_target": "gpt-4o-2024-08-06",
+        "lifecycle_note": "Official OpenAI alias resolves to a deprecated snapshot. This notice does not apply to independent hosted copies."
+      }
     },
     {
       "id": "gpt-4",
@@ -478,7 +1312,15 @@
         "output": 60
       },
       "display_name": "GPT-4",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "o4-mini",
@@ -539,7 +1381,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "o3-pro",
@@ -630,7 +1480,15 @@
         "output": 8192
       },
       "display_name": "chatgpt-image-latest",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-image-2.5-flare",
+        "shutdown_at": "2026-12-01T00:00:00Z"
+      }
     },
     {
       "id": "gpt-4o-2024-05-13",
@@ -665,7 +1523,15 @@
         "output": 15
       },
       "display_name": "GPT-4o (2024-05-13)",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.4-nano",
@@ -737,7 +1603,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-luna",
+        "shutdown_at": "2027-04-01T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5-chat-latest",
@@ -776,7 +1650,15 @@
         "cache_read": 0.125
       },
       "display_name": "GPT-5 Chat (latest)",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.1-codex",
@@ -845,7 +1727,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.3-codex-spark",
@@ -987,7 +1877,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.3-chat-latest",
@@ -1023,7 +1921,15 @@
         "cache_read": 0.175
       },
       "display_name": "GPT-5.3 Chat (latest)",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-08-10T00:00:00Z"
+      }
     },
     {
       "id": "gpt-4o-2024-08-06",
@@ -1038,7 +1944,7 @@
       "temperature": true,
       "knowledge": "2023-09",
       "release_date": "2024-08-06",
-      "last_updated": "2024-08-06",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -1059,7 +1965,19 @@
         "cache_read": 1.25
       },
       "display_name": "GPT-4o (2024-08-06)",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4o",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference"
+      }
     },
     {
       "id": "text-embedding-ada-002",
@@ -1152,7 +2070,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.2",
@@ -1296,7 +2222,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2027-04-01T00:00:00Z"
+      }
     },
     {
       "id": "text-embedding-3-small",
@@ -1316,20 +2250,35 @@
           "text"
         ],
         "output": [
-          "text"
+          "embedding"
         ]
       },
       "open_weights": false,
       "limit": {
-        "context": 8191,
-        "output": 1536
+        "context": 8191
       },
       "cost": {
         "input": 0.02,
         "output": 0
       },
       "display_name": "text-embedding-3-small",
-      "type": "embedding"
+      "type": "embedding",
+      "supported_parameters": [
+        "dimensions",
+        "encoding_format"
+      ],
+      "metadata": {
+        "upstream_source": "https://developers.openai.com/api/docs/models/text-embedding-3-small",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "embedding_dimensions": "1536",
+        "embedding_space": "text-embedding-3-small",
+        "pricing_status": "reference",
+        "pricing_note": "Standard API input-token rate; changing embedding models requires a compatible vector space or rebuilding the index.",
+        "endpoints": "embeddings"
+      },
+      "endpoints": "embeddings"
     },
     {
       "id": "gpt-5.1-codex-mini",
@@ -1398,7 +2347,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-luna",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.1-chat-latest",
@@ -1443,7 +2400,15 @@
         "cache_read": 0.125
       },
       "display_name": "GPT-5.1 Chat",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.2-chat-latest",
@@ -1488,7 +2453,15 @@
         "cache_read": 0.175
       },
       "display_name": "GPT-5.2 Chat",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-08-10T00:00:00Z"
+      }
     },
     {
       "id": "o4-mini-deep-research",
@@ -1546,7 +2519,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-image-1.5",
@@ -1577,7 +2558,15 @@
         "output": 8192
       },
       "display_name": "gpt-image-1.5",
-      "type": "image-generation"
+      "type": "image-generation",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-image-2.5-flare",
+        "shutdown_at": "2026-12-01T00:00:00Z"
+      }
     },
     {
       "id": "gpt-4.1-nano",
@@ -1613,7 +2602,15 @@
         "cache_read": 0.025
       },
       "display_name": "GPT-4.1 nano",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-4o-2024-11-20",
@@ -1628,7 +2625,7 @@
       "temperature": true,
       "knowledge": "2023-09",
       "release_date": "2024-11-20",
-      "last_updated": "2024-11-20",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -1649,7 +2646,19 @@
         "cache_read": 1.25
       },
       "display_name": "GPT-4o (2024-11-20)",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4o",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference"
+      }
     },
     {
       "id": "o1",
@@ -1711,7 +2720,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "o1-pro",
@@ -1771,7 +2788,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.4",
@@ -1979,7 +3004,7 @@
       "temperature": true,
       "knowledge": "2024-04",
       "release_date": "2025-04-14",
-      "last_updated": "2025-04-14",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -2001,7 +3026,21 @@
         "cache_read": 0.5
       },
       "display_name": "GPT-4.1",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4.1",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference",
+        "alias_target": "gpt-4.1-2025-04-14",
+        "lifecycle_note": "Official OpenAI alias resolves to a deprecated snapshot. This notice does not apply to independent hosted copies."
+      }
     },
     {
       "id": "o3-deep-research",
@@ -2059,7 +3098,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5-mini",
@@ -2159,7 +3206,15 @@
         "output": 8192
       },
       "display_name": "gpt-image-1",
-      "type": "image-generation"
+      "type": "image-generation",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-image-2.5-sunburst",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-4.1-mini",
@@ -2174,7 +3229,7 @@
       "temperature": true,
       "knowledge": "2024-04",
       "release_date": "2025-04-14",
-      "last_updated": "2025-04-14",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -2196,7 +3251,21 @@
         "cache_read": 0.1
       },
       "display_name": "GPT-4.1 mini",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference",
+        "alias_target": "gpt-4.1-mini-2025-04-14",
+        "lifecycle_note": "Official OpenAI alias resolves to a deprecated snapshot. This notice does not apply to independent hosted copies."
+      }
     },
     {
       "id": "gpt-4-turbo",
@@ -2231,7 +3300,15 @@
         "output": 30
       },
       "display_name": "GPT-4 Turbo",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-10-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-image-1-mini",
@@ -2262,7 +3339,15 @@
         "output": 8192
       },
       "display_name": "gpt-image-1-mini",
-      "type": "image-generation"
+      "type": "image-generation",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-image-2.5-flare",
+        "shutdown_at": "2026-12-01T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5-nano",
@@ -2495,7 +3580,7 @@
       "temperature": true,
       "knowledge": "2023-09",
       "release_date": "2024-07-18",
-      "last_updated": "2024-07-18",
+      "last_updated": "2026-10-16",
       "modalities": {
         "input": [
           "text",
@@ -2517,7 +3602,21 @@
         "cache_read": 0.075
       },
       "display_name": "GPT-4o mini",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference",
+        "alias_target": "gpt-4o-mini-2024-07-18",
+        "lifecycle_note": "Official OpenAI alias resolves to a deprecated snapshot. This notice does not apply to independent hosted copies."
+      }
     },
     {
       "id": "gpt-5-codex",
@@ -2586,7 +3685,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.2-codex",
@@ -2657,7 +3764,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "retired",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2026-07-23T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.1",
@@ -2727,7 +3842,15 @@
           "visibility": "hidden"
         }
       },
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "deprecated",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "gpt-6-sol",
+        "shutdown_at": "2027-04-01T00:00:00Z"
+      }
     },
     {
       "id": "gpt-5.5",
@@ -2877,6 +4000,153 @@
         }
       },
       "type": "image-generation"
+    },
+    {
+      "id": "gpt-4o-mini-2024-07-18",
+      "name": "gpt-4o-mini-2024-07-18",
+      "family": "gpt-mini",
+      "attachment": true,
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "knowledge": "2023-09",
+      "release_date": "2024-07-18",
+      "last_updated": "2026-10-16",
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 128000,
+        "output": 16384
+      },
+      "cost": {
+        "input": 0.15,
+        "output": 0.6,
+        "cache_read": 0.075
+      },
+      "display_name": "gpt-4o-mini-2024-07-18",
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4o-mini",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference"
+      }
+    },
+    {
+      "id": "gpt-4.1-2025-04-14",
+      "name": "gpt-4.1-2025-04-14",
+      "family": "gpt",
+      "attachment": true,
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "knowledge": "2024-04",
+      "release_date": "2025-04-14",
+      "last_updated": "2026-10-16",
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "cost": {
+        "input": 2,
+        "output": 8,
+        "cache_read": 0.5
+      },
+      "display_name": "gpt-4.1-2025-04-14",
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4.1",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference"
+      }
+    },
+    {
+      "id": "gpt-4.1-mini-2025-04-14",
+      "name": "gpt-4.1-mini-2025-04-14",
+      "family": "gpt-mini",
+      "attachment": true,
+      "reasoning": {
+        "supported": false
+      },
+      "tool_call": true,
+      "structured_output": true,
+      "temperature": true,
+      "knowledge": "2024-04",
+      "release_date": "2025-04-14",
+      "last_updated": "2026-10-16",
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "pdf"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "open_weights": false,
+      "limit": {
+        "context": 1047576,
+        "output": 32768
+      },
+      "cost": {
+        "input": 0.4,
+        "output": 1.6,
+        "cache_read": 0.1
+      },
+      "display_name": "gpt-4.1-mini-2025-04-14",
+      "type": "chat",
+      "metadata": {
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "upstream_source": "https://developers.openai.com/api/docs/models/gpt-4.1-mini",
+        "lifecycle_source": "https://developers.openai.com/api/docs/deprecations",
+        "lifecycle_status": "deprecated",
+        "deprecated_date": "2026-10-14",
+        "shutdown_date": "2027-01-14",
+        "lifecycle_timezone": "unknown",
+        "replacement_model": "gpt-6-luna",
+        "pricing_status": "reference"
+      }
     }
   ]
 }

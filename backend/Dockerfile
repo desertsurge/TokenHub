@@ -8,9 +8,15 @@ RUN npm ci
 
 FROM ${NODE_IMAGE} AS frontend-builder
 
+# Next.js resolves basePath at build time, so a sub-path deployment must bake it in.
+ARG TOKENHUB_FRONTEND_BASE_PATH=""
+ENV TOKENHUB_FRONTEND_BASE_PATH=$TOKENHUB_FRONTEND_BASE_PATH
+
 WORKDIR /src/frontend
 COPY --from=frontend-deps /src/frontend/node_modules ./node_modules
 COPY frontend/ ./
+# The production build type-checks test fixtures that import the shared inventory.
+COPY tools/magpie-subscription-coverage.json /src/tools/magpie-subscription-coverage.json
 RUN npm run build && \
     server_path="$(find .next/standalone -type f -name server.js -exec sh -c \
       'for candidate do candidate_root=${candidate%/*}; if [ -d "$candidate_root/.next" ] && [ -f "$candidate_root/package.json" ]; then echo "$candidate"; fi; done' \
@@ -28,7 +34,7 @@ FROM golang:1.26-alpine AS backend-builder
 
 WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org,direct
-ARG TOKENHUB_VERSION=0.8.0
+ARG TOKENHUB_VERSION=0.11.0
 ARG TOKENHUB_BUILD_TYPE=source
 ENV GOPROXY=$GOPROXY
 RUN apk add --no-cache gcc musl-dev
@@ -46,7 +52,7 @@ RUN cd backend && \
 
 FROM ${NODE_IMAGE} AS image-bundle
 
-ARG TOKENHUB_VERSION=0.8.0
+ARG TOKENHUB_VERSION=0.11.0
 LABEL org.opencontainers.image.version="${TOKENHUB_VERSION}"
 
 COPY --from=backend-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt

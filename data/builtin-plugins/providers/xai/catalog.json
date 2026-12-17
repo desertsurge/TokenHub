@@ -5,6 +5,391 @@
   "display_name": "xai",
   "models": [
     {
+      "id": "grok-voice-transcribe-1.0",
+      "name": "Grok Voice Transcribe 1.0",
+      "display_name": "Grok Voice Transcribe 1.0",
+      "family": "grok-voice",
+      "category": "grok",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/model-capabilities/audio/speech-to-text",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "redirected",
+        "pricing_status": "unverified",
+        "billing_unit": "audio_hour",
+        "usd_per_rest_audio_hour": "0.10",
+        "usd_per_streaming_audio_hour": "0.20",
+        "pricing_source": "https://docs.x.ai/developers/pricing",
+        "max_input_file_size_label": "500MB",
+        "pricing_note": "Native audio-hour billing differs for REST and streaming; not text-token pricing.",
+        "redirect_date": "2026-10-02",
+        "replacement_model": "grok-voice-transcribe-2.0",
+        "lifecycle_source": "https://docs.x.ai/developers/release-notes",
+        "lifecycle_note": "The old slug reached EOL on October 2 and requests are routed to Transcribe 2.0 at the same price.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: requires native speech transcription REST/streaming handling and audio-hour metering.",
+        "endpoints": "stt"
+      },
+      "endpoints": "stt"
+    },
+    {
+      "id": "grok-voice-transcribe-2.0",
+      "name": "Grok Voice Transcribe 2.0",
+      "display_name": "Grok Voice Transcribe 2.0",
+      "family": "grok-voice",
+      "category": "grok",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "audio"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/model-capabilities/audio/speech-to-text",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "billing_unit": "audio_hour",
+        "usd_per_rest_audio_hour": "0.10",
+        "usd_per_streaming_audio_hour": "0.20",
+        "pricing_source": "https://docs.x.ai/developers/pricing",
+        "max_input_file_size_label": "500MB",
+        "pricing_note": "Native audio-hour billing differs for REST and streaming; not text-token pricing.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: requires native speech transcription REST/streaming handling and audio-hour metering.",
+        "endpoints": "stt"
+      },
+      "release_date": "2026-09-17",
+      "endpoints": "stt"
+    },
+    {
+      "id": "grok-voice-2.0",
+      "name": "Grok Voice 2.0",
+      "display_name": "Grok Voice 2.0",
+      "family": "grok-voice",
+      "category": "grok",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "deprecated",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "billing_unit": "audio_minute,text_input_event",
+        "usd_per_audio_minute": "0.08",
+        "usd_per_text_input_event": "0.004",
+        "availability_region": "us-east-1",
+        "text_input_event_definition": "Each client conversation.item.create event; function_call_output is excluded; input_audio/audio use the audio meter; response.create is not a text input.",
+        "audio_billing_note": "Default server_vad bills session duration; push-to-talk bills audio sent and received.",
+        "pricing_note": "Native USD per audio minute plus per billable text input event; no per-token rates.",
+        "reasoning_effort_options": "none,high",
+        "reasoning_effort_default": "high",
+        "reasoning_source": "https://docs.x.ai/developers/model-capabilities/audio/speech-to-speech",
+        "api_note": "WebSocket /v1/realtime?model=...; server API key or client ephemeral token.",
+        "lifecycle_source": "https://docs.x.ai/developers/release-notes",
+        "deprecated_date": "2026-10-14",
+        "replacement_model": "grok-voice-3.0",
+        "lifecycle_note": "Deprecated; no shutdown date published. The API contract and price are unchanged for Voice 3.0.",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: requires a realtime WebSocket session adapter and duration/event metering.",
+        "endpoints": "realtime"
+      },
+      "endpoints": "realtime"
+    },
+    {
+      "id": "grok-voice-latest",
+      "name": "Grok Voice Latest",
+      "display_name": "Grok Voice Latest",
+      "family": "grok-voice",
+      "category": "grok",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "billing_unit": "audio_minute,text_input_event",
+        "usd_per_audio_minute": "0.08",
+        "usd_per_text_input_event": "0.004",
+        "availability_region": "us-east-1",
+        "text_input_event_definition": "Each client conversation.item.create event; function_call_output is excluded; input_audio/audio use the audio meter; response.create is not a text input.",
+        "audio_billing_note": "Default server_vad bills session duration; push-to-talk bills audio sent and received.",
+        "pricing_note": "Native USD per audio minute plus per billable text input event; no per-token rates.",
+        "reasoning_effort_options": "none,high",
+        "reasoning_effort_default": "high",
+        "reasoning_source": "https://docs.x.ai/developers/model-capabilities/audio/speech-to-speech",
+        "api_note": "WebSocket /v1/realtime?model=...; server API key or client ephemeral token.",
+        "lifecycle_source": "https://docs.x.ai/developers/release-notes",
+        "alias_target": "grok-voice-3.0",
+        "alias_updated_date": "2026-10-14",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: requires a realtime WebSocket session adapter and duration/event metering.",
+        "endpoints": "realtime"
+      },
+      "endpoints": "realtime"
+    },
+    {
+      "id": "grok-voice-3.0",
+      "name": "Grok Voice 3.0",
+      "display_name": "Grok Voice 3.0",
+      "family": "grok-voice",
+      "category": "grok",
+      "type": "audio",
+      "modalities": {
+        "input": [
+          "text",
+          "audio"
+        ],
+        "output": [
+          "text",
+          "audio"
+        ]
+      },
+      "last_updated": "2026-10-16",
+      "supported_parameters": [],
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "verified_at": "2026-10-16",
+        "catalog_reviewed_at": "2026-10-16",
+        "availability": "active",
+        "lifecycle_status": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/models/speech-to-speech",
+        "billing_unit": "audio_minute,text_input_event",
+        "usd_per_audio_minute": "0.08",
+        "usd_per_text_input_event": "0.004",
+        "availability_region": "us-east-1",
+        "text_input_event_definition": "Each client conversation.item.create event; function_call_output is excluded; input_audio/audio use the audio meter; response.create is not a text input.",
+        "audio_billing_note": "Default server_vad bills session duration; push-to-talk bills audio sent and received.",
+        "pricing_note": "Native USD per audio minute plus per billable text input event; no per-token rates.",
+        "reasoning_effort_options": "none,high",
+        "reasoning_effort_default": "high",
+        "reasoning_source": "https://docs.x.ai/developers/model-capabilities/audio/speech-to-speech",
+        "api_note": "WebSocket /v1/realtime?model=...; server API key or client ephemeral token.",
+        "lifecycle_source": "https://docs.x.ai/developers/release-notes",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: requires a realtime WebSocket session adapter and duration/event metering.",
+        "endpoints": "realtime"
+      },
+      "release_date": "2026-10-14",
+      "endpoints": "realtime"
+    },
+    {
+      "id": "grok-imagine-video-1.5-lite",
+      "name": "Grok Imagine Video 1.5 Lite",
+      "display_name": "Grok Imagine Video 1.5 Lite",
+      "family": "grok-imagine",
+      "type": "video",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "video"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/grok-imagine-video-1.5-lite",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/pricing",
+        "billing_unit": "video_second",
+        "usd_per_input_image": "0.01",
+        "usd_per_output_second": "{\"480p\":0.02,\"720p\":0.03,\"1080p\":0.14}",
+        "pricing_note": "Native USD per generated second by resolution, plus image inputs; do not encode as text tokens.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: a matching media/session adapter and native-unit billing are required."
+      },
+      "tool_call": false,
+      "category": "grok",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "grok-imagine-video-1.5",
+      "name": "Grok Imagine Video 1.5",
+      "display_name": "Grok Imagine Video 1.5",
+      "family": "grok-imagine",
+      "type": "video",
+      "modalities": {
+        "input": [
+          "text",
+          "image",
+          "audio"
+        ],
+        "output": [
+          "video"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/grok-imagine-video-1.5",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/pricing",
+        "billing_unit": "video_second",
+        "usd_per_input_image": "0.01",
+        "usd_per_output_second": "{\"480p\":0.08,\"720p\":0.14,\"1080p\":0.25}",
+        "pricing_note": "Native USD per generated second by resolution, plus image inputs; do not encode as text tokens.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: a matching media/session adapter and native-unit billing are required."
+      },
+      "tool_call": false,
+      "category": "grok",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "grok-imagine-image-2.0",
+      "name": "Grok Imagine Image 2.0",
+      "display_name": "Grok Imagine Image 2.0",
+      "family": "grok-imagine",
+      "type": "image",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "image"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/grok-imagine-image-2.0",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/pricing",
+        "billing_unit": "image",
+        "usd_per_input_image": "0.01",
+        "usd_output_image_prices": "{\"1K_low\":0.04,\"1.5K_low\":0.05,\"2K_low\":0.06,\"1K_medium\":0.06,\"1.5K_medium\":0.07,\"2K_medium\":0.08}",
+        "pricing_note": "Native per-image pricing; auto quality uses low for generation and medium for editing.",
+        "max_source_images": "5",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "call_support": "unsupported",
+        "support_note": "Catalog only: a matching media/session adapter and native-unit billing are required."
+      },
+      "tool_call": false,
+      "category": "grok",
+      "last_updated": "2026-10-10",
+      "supported_parameters": []
+    },
+    {
+      "id": "grok-4.7",
+      "name": "Grok 4.7",
+      "display_name": "Grok 4.7",
+      "family": "grok",
+      "type": "chat",
+      "modalities": {
+        "input": [
+          "text",
+          "image"
+        ],
+        "output": [
+          "text"
+        ]
+      },
+      "metadata": {
+        "upstream_source": "https://docs.x.ai/developers/models/grok-4.7",
+        "verified_at": "2026-10-10",
+        "availability": "active",
+        "pricing_status": "unverified",
+        "pricing_source": "https://docs.x.ai/developers/release-notes",
+        "pricing_note": "USD per million tokens. Prices double for prompts exceeding 200k tokens; no output cap verified.",
+        "pricing_tiers": "[{\"input_tokens_lte\":200000,\"input\":2,\"output\":6,\"cache_read\":0.5},{\"input_tokens_gt\":200000,\"input\":4,\"output\":12,\"cache_read\":1}]",
+        "reasoning_effort_options": "low,medium,high,xhigh",
+        "reasoning_effort_default": "high",
+        "output_limit_status": "unverified",
+        "api_note": "Responses always returns reasoning.encrypted_content; batch unsupported.",
+        "catalog_reviewed_at": "2026-10-10",
+        "lifecycle_status": "active",
+        "reasoning_supported": "true",
+        "reasoning_default": "true",
+        "endpoints": "responses,chat/completions"
+      },
+      "limit": {
+        "context": 500000
+      },
+      "reasoning": {
+        "supported": true,
+        "default": true
+      },
+      "tool_call": true,
+      "category": "grok",
+      "last_updated": "2026-10-10",
+      "supported_parameters": [
+        "max_tokens",
+        "max_output_tokens"
+      ],
+      "endpoints": "responses,chat/completions",
+      "reasoning_options": [
+        {
+          "type": "effort",
+          "values": [
+            "low",
+            "medium",
+            "high",
+            "xhigh"
+          ]
+        }
+      ]
+    },
+    {
       "id": "grok-4.20-multi-agent-0309",
       "name": "Grok 4.20 Multi-Agent",
       "family": "grok",
@@ -223,7 +608,18 @@
         "output": 8192
       },
       "display_name": "Grok Imagine Image Quality",
-      "type": "chat"
+      "type": "chat",
+      "metadata": {
+        "lifecycle_status": "redirected",
+        "lifecycle_source": "https://docs.x.ai/developers/migration/imagine-image-quality-nov-2",
+        "catalog_reviewed_at": "2026-10-10",
+        "verified_at": "2026-10-10",
+        "replacement_model": "grok-imagine-image-2.0",
+        "shutdown_time_note": "The vendor publishes a calendar date; the date boundary is used for new-route eligibility.",
+        "redirect_at": "2026-11-02T00:00:00Z",
+        "replacement_note": "From 2026-11-02, the alias resolves to Image 2.0 at low quality.",
+        "lifecycle_note": "Future automatic redirect at low quality; current slug still active as of verification. grok-imagine-image 1.0 unaffected."
+      }
     },
     {
       "id": "grok-imagine-video",

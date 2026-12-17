@@ -20,7 +20,7 @@ Language: [English](../user-guide.md) | [简体中文](../zh-CN/user-guide.md) |
 1. **Key Management** を開き、API Key を作成またはコピーします。新しい Key は一度だけ表示されます。
 2. TokenHub は個人 Key を割り当て済み Project に自動帰属し、未割り当ての場合はプラットフォームのデフォルト Project に帰属します。
 3. `GET /v1/models` で、その Key から利用できるモデル一覧を確認します。
-4. モデル ID を選び、`POST /v1/chat/completions`、`POST /v1/messages`、`POST /v1/responses`、`POST /v1/embeddings` を呼び出します。
+4. モデル ID を選び、`POST /v1/chat/completions`、`POST /v1/messages`、`POST /v1/responses`、`POST /v1/embeddings`、`POST /v1/rerank` を呼び出します。
 5. **Usage Analytics** と **Request Logs** でリクエスト、Token、コスト、エラーを確認します。
 
 ログイン済みのすべてのユーザーは **Usage Analytics** で **Current User Quota** を確認できます。この画面は現在のセッションのユーザーに固定され、ユーザー集約の RPM、TPM、同時実行上限と、現在の UTC 分・日・月のリクエスト数、Token、コストを表示します。任意のユーザー ID は指定できません。Key ごとの実効クォータは引き続き **Key Management** で確認できます。
@@ -39,7 +39,7 @@ Key を作成すると使用ウィンドウが自動で開き、完全な Key �
 
 **Key Management** で対象 Key の **Usage** を選ぶと、専用の利用量ページが開きます。リクエスト数、成功率、レイテンシ、詳細な Token 分類、クライアント向け推定コスト、モデル別・エラー別内訳、ページング対応のリクエスト明細を確認できます。期間は直近 7 日、30 日、90 日、または最大 366 日のカスタム UTC 範囲から選択できます。
 
-クォータ欄では、Key、Project、Team、グローバルの各クォータポリシーを統合した実効上限と、現在の UTC 日次・月次カウンターを比較します。集計対象は選択した保存済み Key ID だけです。ローテーション前後の Key は関連情報として表示されますが、利用量には合算されません。監査スナップショットが有効な場合も、リクエスト内容には既存のマスキングと切り詰め規則が適用され、完全な API Key が返ることはありません。
+クォータ欄では、Key、Project、Team、グローバルの各クォータポリシーを統合した実効上限と、管理者が設定したクォータのタイムゾーン（`quota_timezone`、既定は UTC）における現在の日次・月次カウンターを比較します。日次クォータはそのタイムゾーンの午前0時、月次クォータは毎月1日の午前0時にリセットされます。利用量の日付フィルターは引き続き UTC を使用します。集計対象は選択した保存済み Key ID だけです。ローテーション前後の Key は関連情報として表示されますが、利用量には合算されません。監査スナップショットが有効な場合も、リクエスト内容には既存のマスキングと切り詰め規則が適用され、完全な API Key が返ることはありません。
 
 ## Playground でモデルをテストする
 
@@ -195,7 +195,7 @@ curl --request POST \
   }'
 ```
 
-Anthropic ネイティブルートでは Anthropic content block と beta header を保持します。OpenAI 互換ルートではテキスト、画像、クライアントツール、ツール結果、並列ツール呼び出し、ストリーミング event を変換します。OpenAI 互換 Provider で表現できない Anthropic サーバーツールには `400 unsupported_tool` を返します。
+Anthropic ネイティブルートでは Anthropic content block と beta header を保持します。OpenAI 互換ルートではテキスト、画像、クライアントツール、ツール結果、並列ツール呼び出し、ストリーミング event を変換します。OpenAI の wire format で表現できない content block やツール結果（Claude Code が PDF を読んだ後に返す `document` block など）は、リクエストを失敗させず角括弧付きのテキスト marker へ降格します。拒否された block は履歴に残り、以降のすべての turn が失敗するためです。OpenAI 互換 Provider で表現できない Anthropic サーバーツールには `400 unsupported_tool` を返します。
 
 OpenAI 互換ルートでは、Provider と Provider Resource の `options` で Claude の reasoning パラメーターを上流の語彙へ変換できます。`reasoning_effort_map` は `{"minimal":"low","xhigh":"max"}` のような JSON object、`reasoning_effort_values` はカンマ区切りの許可値、`reasoning_effort_unsupported` は `omit`（既定）、`reject`、または明示的に選択した `passthrough` のいずれかです。`reasoning_budget_map` は最大 token 数と任意の `*` fallback を effort 値へ割り当てます（例：`{"2048":"low","8192":"medium","*":"max"}`）。Provider Resource の設定が Provider の設定を上書きします。TokenHub は `thinking.type=disabled` を `none` に変換し、明示的な effort がない `adaptive` では上流の既定値を使い、`enabled` は `budget_tokens` から変換します。明示的な `output_config.effort` は top-level `effort` と budget 由来の値より優先されます。後続の assistant message で上流自身の `reasoning_content` を受け付ける場合に限り、`preserve_reasoning_content=true` を設定してください。OpenAI 互換上流の `reasoning_content` は、正しい順序の Claude `thinking` / `thinking_delta` block と TokenHub の replay signature に変換されます。
 
@@ -203,7 +203,7 @@ OpenAI Codex Subscription アカウントへルーティングされるモデル
 
 Codex ルートの Messages リクエストでは、サブスクリプション上流に対応するフィールドがないため、`max_tokens`、`temperature`、`top_p`、`stop_sequences`、Anthropic の構造化出力フォーマットを強制できません。
 
-`mid-conversation-system-2026-04-07` を有効にした Claude Code リクエストでは、`messages` 内に `system` エントリを含めることができます。TokenHub は Anthropic ネイティブルートではそのエントリを保持し、OpenAI 互換ルートでは順序を維持した system message に変換します。この beta がない場合、`messages` で使用できる role は引き続き `user` と `assistant` のみです。
+Claude Code リクエストは、従来の `mid-conversation-system-2026-04-07` beta header なしで `messages` 内に `system` エントリを含めることができます。これは [Anthropic の現在の Messages API](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) に対応しています。TokenHub は Anthropic ネイティブルートで位置と内容を保持し、対応モデル、配置、引き続き beta である機能の検証は上流に委ねます。OpenAI 互換ルートでは、テキストのみのエントリを従来どおり順序を維持した system message に変換し、先頭への移動やトップレベルのシステムプロンプトへの統合は行いません。対話途中の system message を拒否する上流では、このリクエストは引き続き未対応です。対応する Anthropic ネイティブルートを使用してください。
 
 ローカル Claude Code には `/v1` suffix を付けず、TokenHub Host URL を設定します。
 
@@ -246,7 +246,7 @@ Gemini CLI は TokenHub の Gemini ネイティブ `v1beta` API に直接接続�
 
 `POST /v1/images/generations` は OpenAI 互換の `model`、`prompt`、`quality`、`size`、`n`、`response_format` を受け付けます。公開仮想モデル `model: "codex-gpt-image-2"` と `n: 1` を使用してください。`gpt-image-2` は通常、別の標準 API モデルのままです。限定的な互換処理として、Codex の `originator` または `x-codex-image-turn-id` ヘッダーが付いた生成リクエストは `codex-gpt-image-2` にマッピングされ、`b64_json` が返されます。API キーでは `codex-gpt-image-2` を許可する必要があります。`Prefer: respond-async` を付けると画像ジョブが返り、`GET /v1/image-jobs/{id}` でポーリングできます。
 
-`POST /v1/images/edits` は multipart の `image` または `image[]` で参照画像を受け付けます。`gpt-image-2` は単一の `mask` を OpenAI API に転送できますが、Codex サブスクリプションではマスク編集は利用できません。TokenHub は Codex CLI をインストールまたは起動せず、Codex サブスクリプションの Images エンドポイントを直接呼び出します。プロンプトはデータベースで暗号化され、入力画像と出力画像はサーバーに保持されます。署名付きダウンロード URL の有効期間は 24 時間です。URL の期限後もファイルは残り、ジョブを再取得すると新しい URL が発行されます。選択された Codex アカウントには画像生成権限が必要です。
+`POST /v1/images/edits` は通常、multipart の `image` または `image[]` で最大 16 枚の参照画像を受け付けます。ネイティブクライアント向けの限定的な互換処理として、設定済みの画像 alias header または originator prefix が付いたリクエストは、`application/json` を使用し、`images[].image_url` に Base64 data URL を指定できます。Codex として識別された JSON 編集では、TokenHub は `gpt-image-2` を `codex-gpt-image-2` にマッピングし、常に `b64_json` を返します。デコード後の画像は 1 枚 50 MB、リクエスト全体は 128 MB が上限です。通常の JSON クライアントには引き続き `415 invalid_content_type` が返されます。`gpt-image-2` は multipart の単一 `mask` を OpenAI API に転送できますが、Codex サブスクリプションではマスク編集は利用できません。TokenHub は Codex CLI をインストールまたは起動せず、Codex サブスクリプションの Images エンドポイントを直接呼び出します。プロンプトはデータベースで暗号化され、入力画像と出力画像はサーバーに保持されます。署名付きダウンロード URL の有効期間は 24 時間です。URL の期限後もファイルは残り、ジョブを再取得すると新しい URL が発行されます。選択された Codex アカウントには画像生成権限が必要です。
 
 画像ジョブの既定の実行タイムアウトは 5 分で、`TOKENHUB_IMAGE_JOB_TIMEOUT_SECONDS` で変更できます。
 

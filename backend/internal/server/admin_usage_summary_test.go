@@ -143,6 +143,13 @@ func TestUsageSummarySQLMatchesLegacyPermissions(t *testing.T) {
 				t.Fatal(err)
 			}
 			assertUsageSummaryEqual(t, actual, legacy)
+			report, err := server.usageReportForUser(t.Context(), test.user, "all", now.Add(time.Second))
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertUsageSummaryEqual(t, report["summary"].(map[string]any), legacy)
+			assertUsageReportSeriesMatchesSummary(t, report)
+			assertUsageReportBreakdownMatchesLegacy(t, server, test.user, report)
 			if got := int64(usageSummaryNumber(t, actual["usage_record_count"])); got != test.wantUsageRecords {
 				t.Fatalf("usage_record_count = %d, want %d", got, test.wantUsageRecords)
 			}
@@ -278,9 +285,9 @@ func TestUsageSummarySQLiteQueryUsesScopeIndexes(t *testing.T) {
 		t.Fatalf("scoped summary query scans usage history instead of using indexes:\n%s", joined)
 	}
 	for _, indexName := range []string{
-		"idx_usage_records_attributed_user_id",
+		"idx_usage_records_attributed_user_created",
 		"idx_usage_records_project_id",
-		"idx_usage_records_api_key_id",
+		"idx_usage_records_api_key_created",
 	} {
 		if !strings.Contains(joined, indexName) {
 			t.Fatalf("query plan does not use %s:\n%s", indexName, joined)
@@ -294,8 +301,15 @@ func TestUsageSummaryHandlersReportQueryFailure(t *testing.T) {
 	for _, path := range []string{"/api/admin/usage/summary", "/api/admin/overview"} {
 		t.Run(path, func(t *testing.T) {
 			response := doJSON(t, app, http.MethodGet, path, nil, "")
-			if response.Code != http.StatusInternalServerError {
-				t.Fatalf("status = %d, want 500: %s", response.Code, response.Body)
+			want := http.StatusInternalServerError
+			if path == "/api/admin/overview" {
+				want = http.StatusOK
+			}
+			if response.Code != want {
+				t.Fatalf("status = %d, want %d: %s", response.Code, want, response.Body)
+			}
+			if path == "/api/admin/overview" && !strings.Contains(response.Body, `"state":"error"`) {
+				t.Fatalf("missing independent summary error: %s", response.Body)
 			}
 		})
 	}
@@ -415,4 +429,8 @@ func usageSummaryNumber(t *testing.T, value any) float64 {
 		t.Fatalf("summary value %#v has unsupported type %T", value, value)
 		return 0
 	}
+}
+
+func (failingUsageSummaryStore) QueryOverviewSummary(context.Context, UsageSummaryQuery) (UsageSummary, OverviewProgress, error) {
+	return UsageSummary{}, OverviewProgress{}, errors.New("forced overview summary failure")
 }

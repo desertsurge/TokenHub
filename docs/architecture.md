@@ -23,6 +23,10 @@ flowchart TB
         modelApi["Model API\n/v1/*"]
         governance["Access and governance\nKeys, RBAC, quotas, concurrency, IP allowlists"]
         routing["Routing\ncandidates, strategy, weight, failover, affinity"]
+        adminAdapters["Billing and reconciliation\nadmin adapters"]
+        billing["Billing application"]
+        reconciliation["Reconciliation application"]
+        reconciliationPersistence["Reconciliation persistence\nSQLite/PostgreSQL"]
         adapters["Adapter registry"]
         builtin["Built-in provider plugins"]
         plugins["Plugin registry and runtime"]
@@ -31,7 +35,12 @@ flowchart TB
         store["GORM Store"]
 
         adminApi --> governance
-        adminApi --> store
+        adminApi -->|"remaining domains"| store
+        adminApi --> adminAdapters
+        adminAdapters --> billing
+        adminAdapters --> reconciliation
+        billing --> store
+        reconciliation --> reconciliationPersistence
         modelApi --> governance --> routing --> adapters
         modelApi --> operations --> store
         adminApi --> operations
@@ -72,6 +81,8 @@ flowchart TB
     builtin --> codex
     store --> sqlite
     store --> postgres
+    reconciliationPersistence --> sqlite
+    reconciliationPersistence --> postgres
     catalog --> store
 ```
 
@@ -129,11 +140,14 @@ Installation and marketplace code provide checksum verification, signed-marketpl
 | Component | Location | Responsibility |
 | --- | --- | --- |
 | Admin console | `frontend/` | Role-aware console; reads its backend address at runtime from `TOKENHUB_API_BASE_URL`, with `NEXT_PUBLIC_API_BASE_URL` retained only as a compatibility fallback |
-| HTTP server | `backend/internal/server/http.go` | APIs, authentication, routed calls, responses, and health endpoints |
+| HTTP server and composition | `backend/internal/server/http.go`, `backend/internal/server/billing_composition.go` | Route registration, authentication, authorization, transport callbacks, and explicit billing/reconciliation dependency wiring; other domains still have implementations in `server` |
+| Administrative HTTP adapters | `backend/internal/admin/` | Billing and reconciliation request/response mapping and CSV transport through application interfaces; no direct database access |
+| Reconciliation application | `backend/internal/reconciliation/` | Rules, matching, execution, scheduling, locking, recalculation, and export policy; owns the `Store` and `BillingReader` ports |
+| Reconciliation persistence | `backend/internal/reconciliation/persistence/` | GORM rows and transactions for SQLite/PostgreSQL, usage cost evidence, and billing projections adapted to reconciliation ports |
 | Routing | `backend/internal/server/http.go` | Candidate ordering by priority, resource priority, strategy, weight, and affinity |
 | Adapter registry and integration service | `adapter_registry.go`, `integration_service.go` | Declares provider capabilities and runs provider/resource probes |
 | Provider adapters | `builtin_provider_plugins.go`, `provider_plugin_adapter.go`, `provider_account_codex.go` | Protocol translation; Codex subscription OAuth, refresh, and session affinity |
-| Store | `store.go` | GORM access, quotas, credential encryption, SQLite backups, PostgreSQL leases, and cluster locks |
+| Remaining server store | `backend/internal/server/store.go` | Database setup and remaining domain access, quotas, credential encryption, SQLite backups, PostgreSQL leases, and cluster locks; reconciliation operations belong to its module adapter |
 
 The following are the operational built-in Provider registrations. Effective capabilities come from the enabled built-in plugin and adapter descriptors, Provider policy, and model/resource support. External manifests may describe additional Provider types for package inspection and Devkit contract testing, but current TokenHub releases do not activate their command-backed adapters.
 
@@ -152,7 +166,7 @@ The following are the operational built-in Provider registrations. Effective cap
 
 This sequence summarizes the Core request flow. At the applicable stages, the gateway runner projects permitted data to registered hooks and validates their results before Core continues. Hook stages cover privacy/guardrail processing, context and cache operations, candidate selection/ranking, request/response transforms, usage, settlement, and trace export. A declared stage does not mean every endpoint or installed plugin implements that capability; endpoint support and stage rules still apply.
 
-`Model` is the external API contract, `ProviderModel` is a persisted upstream inventory item for one Provider, and `ModelRoute` maps between them. External models carry an explicit persisted directory role, so removing their last route leaves them as drafts instead of turning them back into candidate templates. Route creation and editing require the selected `ProviderModel` to exist in inventory. The narrow exception is the subscription-backed virtual model `codex-gpt-image-2`: its route must target an OpenAI Codex Provider and the fixed upstream model `gpt-image-2`, which is an execution capability rather than a chat-model inventory item. This allows a same-name 1:1 mapping or a custom alias without exposing provider-specific model names to callers. `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/responses/compact`, and `POST /v1/embeddings` share the same authentication, quota, and routing entry point.
+`Model` is the external API contract, `ProviderModel` is a persisted upstream inventory item for one Provider, and `ModelRoute` maps between them. External models carry an explicit persisted directory role, so removing their last route leaves them as drafts instead of turning them back into candidate templates. Route creation and editing require the selected `ProviderModel` to exist in inventory. The narrow exception is the subscription-backed virtual model `codex-gpt-image-2`: its route must target an OpenAI Codex Provider and the fixed upstream model `gpt-image-2`, which is an execution capability rather than a chat-model inventory item. This allows a same-name 1:1 mapping or a custom alias without exposing provider-specific model names to callers. `POST /v1/chat/completions`, `POST /v1/responses`, `POST /v1/responses/compact`, `POST /v1/embeddings`, and `POST /v1/rerank` share the same authentication, quota, and routing entry point.
 
 ```mermaid
 sequenceDiagram

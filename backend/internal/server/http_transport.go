@@ -224,28 +224,27 @@ func errorResponseHeaders(w http.ResponseWriter, err error) string {
 	return requestID
 }
 
-const auditPayloadMaxChars = 64 * 1024
-
 func (s *Server) recordRequestPayload(requestID string, requestPayload any, responsePayload any) {
-	requestBody, requestTruncated := auditPayloadBody(requestPayload)
-	responseBody, responseTruncated := auditPayloadBody(responsePayload)
-	s.store.RecordRequestPayload(requestID, requestBody, requestTruncated, responseBody, responseTruncated)
+	record, _, _ := s.auditPayloadRecord(requestPayload, responsePayload)
+	s.store.RecordRequestPayload(requestID, record)
 }
 
-func auditPayloadBody(value any) (string, bool) {
-	if value == nil {
-		return "", false
-	}
-	raw, err := json.MarshalIndent(redactAuditPayload(value), "", "  ")
-	if err != nil {
-		raw, _ = json.MarshalIndent(map[string]any{"error": "payload_not_serializable"}, "", "  ")
-	}
-	text := string(raw)
-	runes := []rune(text)
-	if len(runes) <= auditPayloadMaxChars {
-		return text, false
-	}
-	return string(runes[:auditPayloadMaxChars]) + "\n... truncated", true
+// auditPayloadRecord renders both snapshot directions once under the
+// configured audit limits. The full bodies go to chunk storage; the previews
+// bound the legacy inline columns and trace exports.
+func (s *Server) auditPayloadRecord(requestPayload any, responsePayload any) (RequestPayloadRecord, string, string) {
+	requestBody, requestTruncated := renderAuditPayload(requestPayload, s.auditLimits)
+	responseBody, responseTruncated := renderAuditPayload(responsePayload, s.auditLimits)
+	requestPreview := truncateAuditPreview(requestBody, s.auditLimits)
+	responsePreview := truncateAuditPreview(responseBody, s.auditLimits)
+	return RequestPayloadRecord{
+		RequestBody:       requestBody,
+		RequestPreview:    requestPreview,
+		RequestTruncated:  requestTruncated,
+		ResponseBody:      responseBody,
+		ResponsePreview:   responsePreview,
+		ResponseTruncated: responseTruncated,
+	}, requestPreview, responsePreview
 }
 
 func redactAuditPayload(value any) any {
@@ -288,7 +287,7 @@ func isSensitiveAuditKey(key string) bool {
 	switch normalized {
 	case "authorization", "apikey", "apitoken", "accesstoken", "refreshtoken", "clientsecret", "secretkey", "password", "token", "secret",
 		"bottoken", "telegrambottoken", "whatsappaccesstoken", "smtppassword", "signsecret", "dingtalksecret", "webhookurl", "url",
-		"idtoken", "oauthtoken", "sessiontoken", "credentialblob", "privatekey", "cookie", "setcookie":
+		"idtoken", "oauthtoken", "sessiontoken", "sessionjson", "credentialblob", "privatekey", "cookie", "setcookie":
 		return true
 	default:
 		return strings.Contains(normalized, "authorization") || strings.Contains(normalized, "password") || strings.Contains(normalized, "secret")
@@ -401,7 +400,13 @@ func (s *Server) cors(next http.Handler) http.Handler {
 		// Determine allowed origins: use explicit config if set, otherwise derive from PublicBaseURL
 		allowedOrigins := s.config.CORSAllowedOrigins
 		if len(allowedOrigins) == 0 && s.config.PublicBaseURL != "" {
+			// The public base URL may carry the deployment path prefix, while a
+			// browser Origin never does. An unparsable value must stay in the
+			// list so the dev convenience branch cannot start authorizing it.
 			allowedOrigins = []string{s.config.PublicBaseURL}
+			if origin, ok := normalizedOAuthOrigin(s.config.PublicBaseURL, false); ok {
+				allowedOrigins = []string{origin}
+			}
 		}
 
 		// If request has Origin header and we have an allowed origins list, validate it

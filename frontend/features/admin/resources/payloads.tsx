@@ -1,4 +1,8 @@
+import { retrievalSettings, validEmbeddingSpaces } from "../domain/retrieval-settings";
+import { rerankOptions } from "../domain/provider-rerank-options";
+import { embeddingOptions } from "../domain/provider-embedding-options";
 import { providerBlockedAddressMessage } from "./provider-network-errors";
+import { subscriptionOAuthErrorMessage } from "./subscription-oauth-errors";
 import { appRole } from "../core/navigation";
 import { clearSavedSession } from "../core/session";
 import { type AdminResource, type AdminUser, type ApiContext, type APIKey, type AppData, type ApprovalRequest, authExpiredEventName, type FieldConfig, type Project, type ProviderCatalogModel, type ProviderResource, type ResourceConfig, type UserImportResult } from "../core/types";
@@ -19,11 +23,13 @@ import { providerHeadersFormValue, providerHeadersPayload } from "../domain/prov
 import { isProviderAccountResourceType, isProviderAccountResourceTypeForData, providerResourceAPIKeyType } from "../domain/provider-resource-types";
 import { modelPricingPeriodsInvalidPeriodError, modelPricingPeriodsJSONError, modelPricingPeriodsObjectArrayError, parseModelPricingPeriods } from "../domain/model-pricing-periods";
 import { providerTypeOptionsFromData } from "../shared/ui";
-import { activeLanguage, tx } from "../i18n/runtime";
+import { activeLanguage, formatTranslationTemplate, tx } from "../i18n/runtime";
 import { handleApprovalOrJSON } from "./governance-config";
 import { projectQuotaFields, type ProjectQuotaValues } from "../domain/project-quota";
 
 export function providerPayload(values: Record<string, string>, data?: Pick<AppData, "plugins" | "providerCatalog" | "providerAdapters" | "providers">) {
+  if (retrievalSettings(values, "embedding").invalidPath || retrievalSettings(values, "rerank").invalidPath) throw new Error(tx("填写以 / 开头的接口路径，不要填写完整 URL、查询参数或父级路径。"));
+  if (!validEmbeddingSpaces(values.embedding_spaces)) throw new Error(tx("向量空间映射应为模型名到非空空间标识的 JSON 对象；单一上游可留空。"));
   const providerTypeOptions = data ? providerTypeOptionsFromData(data, values) : [];
   const authMode = providerAuthMode(values, providerTypeOptions);
   return {
@@ -43,7 +49,7 @@ export function providerPayload(values: Record<string, string>, data?: Pick<AppD
     claude_code_attribution_policy: providerSystemPromptTransformPolicy(values) || defaultProviderSystemPromptTransformPolicy(values.type, values.catalog_id, providerTypeOptions),
     catalog_id: values.catalog_id,
     model_category: values.model_category,
-    options: { ...providerReasoningOptions(values), ...providerPluginOptionValues(values) },
+    options: { ...providerReasoningOptions(values), ...providerPluginOptionValues(values), ...embeddingOptions(values), ...rerankOptions(values) },
     selected_models: splitList(values.selected_models),
     custom_models: parseProviderCatalogModels(values.custom_models),
   };
@@ -72,12 +78,17 @@ export function providerResourcePayload(values: Record<string, string>, data?: A
   const authType = values.auth_type?.trim();
   const credentials = isAccountResource
     ? {
+        ...(values.replace_credentials === "true" ? { replace: true } : {}),
         ...(authType ? { auth_type: authType } : {}),
+        session_json: values.session_json,
+        client_id: values.client_id,
+        client_secret: values.client_secret,
         access_token: values.access_token,
         refresh_token: values.refresh_token,
         id_token: values.id_token,
         email: values.account_email,
         account_id: values.account_id,
+        user_id: values.user_id,
         organization_id: values.organization_id,
         plan_type: values.plan_type,
         token_type: values.token_type,
@@ -112,7 +123,7 @@ export function providerResourceUpdatePayload(values: Record<string, string>, da
   const isAccountResource = providerResourceValuesAreAccount(values, data);
   if (isAccountResource && !values.access_token?.trim()) delete payload.api_key;
   if (!isAccountResource && !values.api_key?.trim()) delete payload.api_key;
-  if (isAccountResource && !values.access_token?.trim() && !values.refresh_token?.trim() && !values.id_token?.trim()) {
+  if (isAccountResource && values.replace_credentials !== "true" && !values.access_token?.trim() && !values.refresh_token?.trim() && !values.id_token?.trim() && !values.session_json?.trim() && !values.client_id?.trim() && !values.client_secret?.trim()) {
     delete payload.credentials;
   }
   return payload;
@@ -155,12 +166,17 @@ export function providerResourceToForm(item: ProviderResource, providerOptions?:
     name: item.name,
     resource_type: item.resource_type,
     auth_type: summary.auth_type || item.options?.auth_type || "",
+    replace_credentials: "false",
+    session_json: "",
+    client_id: "",
+    client_secret: "",
     access_token: "",
     refresh_token: "",
     id_token: "",
     api_key: "",
     account_email: summary.account_email || "",
     account_id: summary.account_id || "",
+    user_id: summary.user_id || "",
     organization_id: summary.organization_id || "",
     plan_type: summary.plan_type || "",
     token_type: summary.token_type || "",
@@ -209,6 +225,25 @@ export function providerResourceSystemPromptTransformPolicyPayload(resource: Pro
     max_concurrency: resource.max_concurrency ?? 0,
     options,
   };
+}
+
+export function applyTextPriceFields(metadata: Record<string, string>, modality: string, values: Partial<Record<"text_price_usd" | "text_price_quantum" | "text_price_metric", string>>) {
+  if (values.text_price_usd === undefined) return;
+  const rate = values.text_price_usd.trim();
+  if (modality !== "audio" || rate === "") {
+    delete metadata.text_price_unit;
+    delete metadata.text_price_usd;
+    delete metadata.text_price_quantum;
+    delete metadata.text_price_metric;
+    return;
+  }
+  metadata.text_price_unit = "character";
+  metadata.text_price_usd = rate;
+  for (const key of ["text_price_quantum", "text_price_metric"] as const) {
+    const value = values[key]?.trim();
+    if (value) metadata[key] = value;
+    else if (value === "") delete metadata[key];
+  }
 }
 
 export function modelPayload(values: Record<string, string>, existingMetadata?: Record<string, string>) {
@@ -266,11 +301,17 @@ export function modelPayload(values: Record<string, string>, existingMetadata?: 
   }
   Object.assign(payload, modelMetadataPayload(existingMetadata, values.display_name ?? ""));
   const pricingMetadata = { ...(payload.metadata as Record<string, string> | undefined) };
+  pricingMetadata.pricing_mode = values.modality === "chat" ? values.pricing_mode || existingMetadata?.pricing_mode || "custom" : "custom";
+  pricingMetadata.pricing_provider_model_id = values.pricing_provider_model_id ?? existingMetadata?.pricing_provider_model_id ?? "";
+  if (pricingMetadata.pricing_mode === "provider" && !pricingMetadata.pricing_provider_model_id) throw new Error(tx("请选择已确认成本的上游模型"));
   if (values.modality !== "embedding" && configuredPriceEntered(values.cache_read_price_usd_per_1m)) {
     pricingMetadata.cache_read_price_configured = "true";
   } else {
     pricingMetadata.cache_read_price_configured = "false";
   }
+  if (values.retrieval_pricing_confirmed !== undefined) pricingMetadata.retrieval_pricing_confirmed = values.retrieval_pricing_confirmed === "true" ? "true" : "false";
+  if (values.search_unit_price_usd !== undefined) pricingMetadata.search_unit_price_usd = values.search_unit_price_usd.trim();
+  applyTextPriceFields(pricingMetadata, values.modality, values);
   payload.metadata = pricingMetadata;
   const routes = initialModelRoutes(values.initial_provider_models);
   if (routes.length > 0) payload.routes = routes;
@@ -457,6 +498,7 @@ export function quotaSummaryPart(quota: AdminResource, key: string, label: strin
 }
 
 export function projectQuotaIssue(data: AppData, project: Project) {
+  if (data.projectQuotaEvents) return data.projectQuotaEvents[project.id] ?? null;
   const quotaLogs = data.logs.filter(
     (log) => log.project_id === project.id && (log.error_code === "quota_exceeded" || log.status_code === 429),
   );
@@ -501,6 +543,7 @@ export function defaultFormValues<T>(config: ResourceConfig<T>, data: AppData, c
   const values: Record<string, string> = {};
   for (const field of config.fields) {
     if (field.key === "status") values[field.key] = "active";
+    if (field.key === "pricing_mode") values[field.key] = "custom";
     if (field.key === "healthy") values[field.key] = "true";
     if (field.key === "priority") values[field.key] = config.view === "routes" ? "" : "10";
     if (field.key === "weight") values[field.key] = "100";
@@ -777,7 +820,7 @@ export async function readAdminError(resp: Response, fallback: string) {
   if (!body) return resp.status === 403 ? permissionDeniedMessage(fallback) : `${fallback} (${resp.status})`;
   try {
     const parsed = JSON.parse(body) as { error?: { code?: string; message?: string; details?: unknown }; message?: string };
-    const localized = providerBlockedAddressMessage(parsed.error?.code, parsed.error?.details) ?? localizedAdminErrorCode(parsed.error?.code);
+    const localized = providerBlockedAddressMessage(parsed.error?.code, parsed.error?.details) ?? subscriptionOAuthErrorMessage(parsed.error?.code, parsed.error?.details) ?? localizedAdminErrorCode(parsed.error?.code);
     if (localized) return localized;
     if (parsed.error?.code === "provider_resource_reauthorization_required") return tx("账号会话已失效，请重新进行账号授权。");
     if (resp.status === 403) return permissionDeniedMessage(fallback);
@@ -789,6 +832,14 @@ export async function readAdminError(resp: Response, fallback: string) {
 
 function localizedAdminErrorCode(code?: string) {
   switch (code) {
+    case "grok_api_scope_missing":
+      return tx("Grok 授权缺少模型调用所需的 api:access 权限。请编辑此账号，重新授权并同意所需权限，然后保存账号。");
+    case "google_subscription_location_unsupported":
+      return tx("Google 订阅服务不支持当前请求所在地区。请检查账号的地区资格以及 TokenHub 服务器的网络出口地区。");
+    case "provider_model_retired":
+      return tx("请选择未停用的上游模型后再发布新线路。");
+    case "provider_model_price_required":
+      return tx("请先确认并保存上游模型成本，再发布新线路。");
     case "provider_models_authentication_failed":
       return tx("上游拒绝了 Provider 凭据，请检查 API Key 或认证配置。");
     case "provider_models_rate_limited":
@@ -861,21 +912,20 @@ export async function readLoadError(resp: Response, name: string) {
 
 export function permissionDeniedMessage(target: string) {
   const label = target || tx("该资源");
-  if (activeLanguage === "en") {
-    return `This account does not have permission to access ${label}. Data outside your permission scope is hidden; ask an admin to adjust your role or project membership if needed.`;
-  }
-  if (activeLanguage === "ja") {
-    return `このアカウントには ${label} へのアクセス権限がありません。権限外のデータは非表示です。必要に応じて管理者にロールまたはプロジェクトメンバー権限の調整を依頼してください。`;
-  }
-  return `当前账号没有访问 ${label} 的权限。页面已隐藏无权限数据；如需查看或管理，请联系管理员调整角色或项目成员权限。`;
+  return formatTranslationTemplate(
+    tx("当前账号没有访问 {label} 的权限。页面已隐藏无权限数据；如需查看或管理，请联系管理员调整角色或项目成员权限。"),
+    { label },
+  );
 }
 
 export function permissionPartialLoadMessage(labels: string[]) {
   const unique = Array.from(new Set(labels.filter(Boolean))).slice(0, 4);
-  const summary = unique.join("、");
-  if (activeLanguage === "en") return `Hidden due to insufficient permission: ${summary}. This page only shows content you can access.`;
-  if (activeLanguage === "ja") return `権限不足のため非表示: ${summary}。このページにはアクセス可能な内容のみ表示します。`;
-  return `已隐藏无权限数据：${summary}。当前页面只展示你有权限查看的内容。`;
+  const separator = activeLanguage === "zh-CN" || activeLanguage === "ja" ? "、" : ", ";
+  const summary = unique.join(separator);
+  return formatTranslationTemplate(
+    tx("已隐藏无权限数据：{summary}。当前页面只展示你有权限查看的内容。"),
+    { summary },
+  );
 }
 
 export function operationLabel(method: string, path: string) {
