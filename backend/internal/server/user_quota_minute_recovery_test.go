@@ -84,7 +84,7 @@ func TestQuotaLegacyAsyncRecoveryPreservesOtherUserTraffic(t *testing.T) {
 					t.Fatal(err)
 				}
 				if kind == "image" {
-					_, err = store.FailUnfinishedImageJobs("restarted", "restart")
+					_, err = store.FailAbandonedImageJobs("restarted", "restart")
 				} else {
 					_, _, _, err = store.RecoverResponseJobs(time.Minute)
 				}
@@ -233,7 +233,7 @@ func testQuotaAsyncAdmissionUserBucket(t *testing.T, clearSnapshot bool) {
 							t.Fatal(err)
 						}
 					}
-					if _, err := store.FailUnfinishedImageJobs("restarted", "restart"); err != nil {
+					if _, err := store.FailAbandonedImageJobs("restarted", "restart"); err != nil {
 						t.Fatal(err)
 					}
 				} else {

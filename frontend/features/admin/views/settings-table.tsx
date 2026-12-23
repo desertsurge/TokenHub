@@ -12,11 +12,13 @@ import { defaultFormValues, testProviderEgress } from "../resources/payloads";
 import { apiKeyStatusAction, APIKeyDownloadMenu, APIKeyStatusSwitch } from "../resources/project-key-config";
 import { identityProviderConfig, roleConfig, systemSettingConfig } from "../resources/settings-config";
 import { usePagination } from "../shared/pagination";
-import { FieldInput, StatusPill } from "../shared/ui";
+import { useModalFocus } from "../shared/modal-focus";
+import { ConfirmDialog, FieldInput, StatusPill } from "../shared/ui";
 import { identityProviderInitialFormValues, identityProviderTemplatesFromData } from "../shared/auth";
 import { CrudView } from "./crud-projects";
 import { IdentityProviderEditModal } from "./modals";
 import { ModelCreateModal } from "./model-create-modal";
+import { ModelPricingSource } from "./model-pricing-source";
 import { AdminUIRouteDetailPanels } from "./admin-ui-route-detail-panels";
 import { AdminUISettingsPanels } from "./admin-ui-settings-panels";
 
@@ -249,8 +251,8 @@ export function RouteStrategyHint({ data }: { data: AppData }) {
         <span>{tx("添加线路时只能选择 Provider 已引入的模型。渠道成本来自 Provider 模型，对外统一价格来自模型目录；这里仅决定映射和流量策略。")}</span>
       </div>
       <div className="workflow-hint-stats">
-        <span>{activeRoutes} {tx("条启用线路")}</span>
-        <span>{data.providerModels.length} {tx("个可选上游模型")}</span>
+        <span>{countWithLabel(activeRoutes, "条启用线路")}</span>
+        <span>{countWithLabel(data.providerModels.length, "个可选上游模型")}</span>
       </div>
     </div>
   );
@@ -346,7 +348,7 @@ export function EntityTable<T>({
                           {tx(action.label)}
                         </Link>
                       ) : (
-                        <button className="text-button" key={action.label} onClick={() => onAction(action, item)} title={tx(action.title ?? action.label)} type="button">
+                        <button className="text-button" disabled={loading} key={action.label} onClick={() => onAction(action, item)} title={tx(action.title ?? action.label)} type="button">
                           {tx(action.label)}
                         </button>
                       ))}
@@ -473,6 +475,7 @@ export function EditModal<T>({
   api,
   currentUser,
   loading,
+  submitError,
   onClose,
   onSave,
 }: {
@@ -481,6 +484,7 @@ export function EditModal<T>({
   api: ApiContext;
   currentUser?: AdminUser | null;
   loading: boolean;
+  submitError?: string;
   onClose: () => void;
   onSave: (values: Record<string, string>) => void;
 }) {
@@ -491,6 +495,16 @@ export function EditModal<T>({
   const [values, setValues] = useState<Record<string, string>>(
     state.config.view === "identity-providers" ? identityProviderInitialFormValues(initial, !state.item, identityProviderTemplatesFromData(data)) : initial,
   );
+  const [initialRouteValues] = useState(initial);
+  const [validationError, setValidationError] = useState("");
+  const [confirmClose, setConfirmClose] = useState(false);
+  const routeDirty = state.config.view === "routes" && Object.keys({ ...initialRouteValues, ...values }).some((key) => (initialRouteValues[key] ?? "") !== (values[key] ?? ""));
+  function close() {
+    if (loading) return;
+    if (routeDirty) setConfirmClose(true);
+    else onClose();
+  }
+  const focus = useModalFocus<HTMLFormElement>(close);
   const [proxyTestProviderID, setProxyTestProviderID] = useState(data.providers.find((provider) => provider.status === "active")?.id ?? data.providers[0]?.id ?? "");
   const [proxyTestState, setProxyTestState] = useState<{ status: "idle" | "testing" | "success" | "error"; message?: string }>({ status: "idle" });
 
@@ -507,6 +521,20 @@ export function EditModal<T>({
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const missingRequired = state.config.fields.find((field) =>
+      (!state.item || !field.createOnly) &&
+      field.required &&
+      (field.visible?.(values, data, currentUser) ?? true) &&
+      !(values[field.key] ?? "").trim()
+    );
+    if (missingRequired) {
+      setValidationError(tx("请填写此字段"));
+      const input = focus.ref.current?.querySelector<HTMLInputElement>(`#tokenhub-${missingRequired.key}`);
+      input?.focus();
+      input?.reportValidity();
+      return;
+    }
+    setValidationError("");
     onSave(values);
   }
 
@@ -528,6 +556,7 @@ export function EditModal<T>({
   if (state.config.view === "models" && !state.item) {
     return (
       <ModelCreateModal
+        submitError={submitError}
         config={state.config as unknown as ResourceConfig<Model>}
         data={data}
         currentUser={currentUser}
@@ -541,17 +570,20 @@ export function EditModal<T>({
   }
 
   return (
+    <>
     <div className="modal-backdrop" role="presentation">
-      <form className="modal" onSubmit={submit}>
+      <form className="modal" onSubmit={submit} role="dialog" aria-modal="true" aria-label={tx(state.config.title)} {...focus}>
         <div className="modal-header">
           <div>
             <p className="eyebrow">{state.item ? tx("编辑") : tx("新增")}</p>
             <h2>{tx(state.config.title)}</h2>
           </div>
-          <button className="icon-button" onClick={onClose} type="button" title={tx("关闭")}>×</button>
+          <button className="icon-button" disabled={loading} onClick={close} type="button" title={tx("关闭")}>×</button>
         </div>
         <div className="modal-body">
-          {state.config.fields.filter((field) => (!state.item || !field.createOnly) && (field.visible?.(values, data, currentUser) ?? true)).map((field) => (
+          {submitError ? <p className="inline-notice error" role="alert">{submitError}</p> : null}
+          {validationError ? <p className="inline-notice error" role="alert">{validationError}</p> : null}
+          {state.config.fields.filter((field) => (!state.item || !field.createOnly) && (field.visible?.(values, data, currentUser) ?? true)).map((field) => state.config.view === "models" && field.key === "pricing_mode" ? <ModelPricingSource key={field.key} data={data} values={values} initialModel={state.item as Model} onChange={updates => setValues(current => ({ ...current, ...updates }))} /> : (
             <FieldInput
               key={field.key}
               field={field}
@@ -560,11 +592,14 @@ export function EditModal<T>({
               values={values}
               value={values[field.key] ?? ""}
               editing={Boolean(state.item)}
-              onChange={(value) => setValues((prev) => ({
-                ...prev,
-                [field.key]: value,
-                ...(state.config.view === "routes" && field.key === "provider_id" && prev.provider_id !== value ? { provider_model: "" } : {}),
-              }))}
+              onChange={(value) => {
+                setValidationError("");
+                setValues((prev) => ({
+                  ...prev,
+                  [field.key]: value,
+                  ...(state.config.view === "routes" && field.key === "provider_id" && prev.provider_id !== value ? { provider_model: "" } : {}),
+                }));
+              }}
             />
           ))}
           {state.config.view === "settings" && values.provider_egress_mode === "configured_proxy" ? (
@@ -588,10 +623,12 @@ export function EditModal<T>({
           ) : null}
         </div>
         <div className="modal-actions">
-          <button className="secondary-button" onClick={onClose} type="button">{tx("取消")}</button>
+          <button className="secondary-button" disabled={loading} onClick={close} type="button">{tx("取消")}</button>
           <button className="button" disabled={loading} type="submit">{tx(state.config.view === "routes" && !state.item ? "添加路由" : "保存")}</button>
         </div>
       </form>
     </div>
+    {confirmClose ? <ConfirmDialog title="放弃路由更改？" message="尚未应用的路由更改将丢失。" confirmLabel="放弃更改" loading={loading} onCancel={() => setConfirmClose(false)} onConfirm={() => { setConfirmClose(false); onClose(); }} /> : null}
+    </>
   );
 }

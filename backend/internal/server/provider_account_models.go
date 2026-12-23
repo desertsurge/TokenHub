@@ -58,6 +58,10 @@ func (s *Server) queryProviderResourceModelsForCatalog(ctx context.Context, cata
 	}
 	catalog, status, err := modeler.ResourceModels(ctx, provider, resource, etag)
 	if err == nil && status == http.StatusNotModified {
+		current, currentOK := s.providerResourceByID(resourceID)
+		if !currentOK || !sameProviderAccountSnapshot(current, resource) {
+			return ProviderCatalogEntry{}, true, NewHTTPError(http.StatusConflict, "provider_resource_changed", "Provider resource changed during the model request")
+		}
 		pluginCatalog, _ := s.pluginProviderCatalogCapabilityEntryForType(provider.Type)
 		if cached, ok := providerResourceCachedCatalog(provider, &resource, pluginCatalog); ok {
 			return cached, true, nil
@@ -65,11 +69,44 @@ func (s *Server) queryProviderResourceModelsForCatalog(ctx context.Context, cata
 		catalog, _, err = modeler.ResourceModels(ctx, provider, resource, "")
 	}
 	if err == nil {
-		if persistErr := s.persistProviderResourceModels(resourceID, catalog.Models, time.Now().UTC()); persistErr != nil {
+		if persistErr := s.persistProviderResourceModelsIfCurrent(ctx, resourceID, catalog.Models, time.Now().UTC(), resource); persistErr != nil {
 			return ProviderCatalogEntry{}, true, persistErr
 		}
 	}
 	return catalog, true, err
+}
+
+func (s *Server) persistProviderResourceModelsIfCurrent(ctx context.Context, resourceID string, models []ProviderCatalogModel, fetchedAt time.Time, expected ProviderResource) error {
+	modelIDs := make([]string, 0, len(models))
+	seen := map[string]struct{}{}
+	for _, model := range models {
+		modelID := strings.TrimSpace(model.ID)
+		lookupName := normalizeModelLookupName(modelID)
+		if modelID == "" {
+			continue
+		}
+		if _, ok := seen[lookupName]; ok {
+			continue
+		}
+		seen[lookupName] = struct{}{}
+		modelIDs = append(modelIDs, modelID)
+	}
+	sort.Strings(modelIDs)
+	encoded, err := json.Marshal(modelIDs)
+	if err != nil {
+		return err
+	}
+	catalogEncoded, err := json.Marshal(models)
+	if err != nil {
+		return err
+	}
+	_, err = s.store.UpdateProviderResourceOptionsIfCurrent(ctx, resourceID, map[string]string{
+		providerResourceSupportedModelsOption: string(encoded),
+		providerResourceModelsFetchedAtOption: fetchedAt.UTC().Format(time.RFC3339Nano),
+		providerResourceModelsETagOption:      firstNonEmptyModelETag(models),
+		providerResourceModelCatalogOption:    string(catalogEncoded),
+	}, expected)
+	return err
 }
 
 func providerResourceCachedCatalog(provider Provider, resource *ProviderResource, catalogEntries ...ProviderCatalogEntry) (ProviderCatalogEntry, bool) {
@@ -143,39 +180,6 @@ func cachedProviderCatalogSource(catalog ProviderCatalogEntry) string {
 	return "provider-resource-cache"
 }
 
-func (s *Server) persistProviderResourceModels(resourceID string, models []ProviderCatalogModel, fetchedAt time.Time) error {
-	modelIDs := make([]string, 0, len(models))
-	seen := map[string]struct{}{}
-	for _, model := range models {
-		modelID := strings.TrimSpace(model.ID)
-		lookupName := normalizeModelLookupName(modelID)
-		if modelID == "" {
-			continue
-		}
-		if _, ok := seen[lookupName]; ok {
-			continue
-		}
-		seen[lookupName] = struct{}{}
-		modelIDs = append(modelIDs, modelID)
-	}
-	sort.Strings(modelIDs)
-	encoded, err := json.Marshal(modelIDs)
-	if err != nil {
-		return err
-	}
-	catalogEncoded, err := json.Marshal(models)
-	if err != nil {
-		return err
-	}
-	_, err = s.store.UpdateProviderResourceOptions(resourceID, map[string]string{
-		providerResourceSupportedModelsOption: string(encoded),
-		providerResourceModelsFetchedAtOption: fetchedAt.UTC().Format(time.RFC3339Nano),
-		providerResourceModelsETagOption:      firstNonEmptyModelETag(models),
-		providerResourceModelCatalogOption:    string(catalogEncoded),
-	})
-	return err
-}
-
 func firstNonEmptyModelETag(models []ProviderCatalogModel) string {
 	for _, model := range models {
 		if value := strings.TrimSpace(model.Metadata["models_etag"]); value != "" {
@@ -213,6 +217,13 @@ func providerResourceModelsFetchedAt(resource *ProviderResource) string {
 }
 
 func providerResourceModelsETag(resource *ProviderResource) string {
+	// A cleared validator belongs to the new snapshot. Do not resurrect an
+	// older Codex-specific ETag after pruning or an unconditional refresh.
+	if resource != nil {
+		if value, present := resource.Options[providerResourceModelsETagOption]; present {
+			return strings.TrimSpace(value)
+		}
+	}
 	return providerResourceModelOption(resource, providerResourceModelsETagOption)
 }
 
@@ -276,26 +287,63 @@ func (s *Server) filterProviderAccountRoutesByModel(modelName string, routes []R
 	)
 }
 
-func (s *Server) removeProviderResourceModel(resourceID string, modelName string) {
-	resource, ok := s.providerResourceByID(resourceID)
-	if !ok {
+// Keep discovery order and metadata, using the supported-ID list as the
+// membership boundary. Older accounts may have saved only IDs or only rows.
+func providerResourceModelSnapshot(resource *ProviderResource) ([]ProviderCatalogModel, bool) {
+	ids, _, hasIDs := providerResourceCachedModels(resource)
+	var rows []ProviderCatalogModel
+	if json.Unmarshal([]byte(providerResourceModelCatalogJSON(resource)), &rows) != nil {
+		rows = nil
+	}
+	if !hasIDs {
+		return rows, rows != nil
+	}
+	remaining := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		remaining[normalizeModelLookupName(id)] = true
+	}
+	result := make([]ProviderCatalogModel, 0, len(ids))
+	for _, row := range rows {
+		key := normalizeModelLookupName(row.ID)
+		if remaining[key] {
+			result = append(result, row)
+			delete(remaining, key)
+		}
+	}
+	for _, id := range ids {
+		key := normalizeModelLookupName(id)
+		if remaining[key] {
+			result = append(result, ProviderCatalogModel{ID: id})
+			delete(remaining, key)
+		}
+	}
+	return result, true
+}
+
+func (s *Server) removeProviderResourceModel(ctx context.Context, route RouteSelection) {
+	if route.Resource == nil {
 		return
 	}
-	models, _, cached := providerResourceCachedModels(&resource)
+	resourceID := routeResourceID(route)
+	resource, ok := s.providerResourceByID(resourceID)
+	if !ok || !sameProviderAccountSnapshot(resource, *route.Resource) {
+		return
+	}
+	models, cached := providerResourceModelSnapshot(&resource)
 	if !cached {
 		return
 	}
-	filtered := make([]string, 0, len(models))
-	for _, candidate := range models {
-		if normalizeModelLookupName(candidate) != normalizeModelLookupName(modelName) {
-			filtered = append(filtered, candidate)
+	rejected := normalizeModelLookupName(route.ProviderModel)
+	kept := make([]ProviderCatalogModel, 0, len(models))
+	for _, model := range models {
+		if normalizeModelLookupName(model.ID) != rejected {
+			delete(model.Metadata, "models_etag")
+			kept = append(kept, model)
 		}
 	}
-	catalogModels := make([]ProviderCatalogModel, 0, len(filtered))
-	for _, modelID := range filtered {
-		catalogModels = append(catalogModels, ProviderCatalogModel{ID: modelID})
+	if len(kept) != len(models) {
+		_ = s.persistProviderResourceModelsIfCurrent(ctx, resourceID, kept, time.Now().UTC(), resource)
 	}
-	_ = s.persistProviderResourceModels(resourceID, catalogModels, time.Now().UTC())
 }
 
 func cloneStringMap(values map[string]string) map[string]string {

@@ -1,8 +1,10 @@
 package server
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"time"
 
@@ -29,7 +31,7 @@ func summarizeUsage(records []UsageRecord, logs []RequestLog) map[string]any {
 		if isPlaygroundRequestLog(log) {
 			continue
 		}
-		if log.StatusCode >= 400 {
+		if isOperationalError(log.StatusCode, log.ErrorCode) {
 			errorsCount++
 		}
 	}
@@ -239,6 +241,31 @@ func (s *GormStore) GetProviderResourceObservation(resourceID string) (ProviderR
 }
 
 func (s *GormStore) SaveProviderResourceQuota(resourceID string, adapterType string, snapshot string, fetchedAt time.Time) error {
+	return s.saveProviderResourceQuota(resourceID, adapterType, snapshot, fetchedAt)
+}
+
+func (s *GormStore) SaveProviderResourceQuotaIfCurrent(ctx context.Context, resourceID string, adapterType string, snapshot string, fetchedAt time.Time, expected ProviderResource) error {
+	return s.withClusterLease(ctx, providerResourceMutationLeaseName(resourceID), func(leaseCtx context.Context) error {
+		// Deletion does not take the mutation lease. Lock the resource until its
+		// observation is saved so a concurrent deletion cannot leave a stale row.
+		return s.db.WithContext(leaseCtx).Transaction(func(tx *gorm.DB) error {
+			var resource ProviderResource
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).First(&resource, "id = ?", strings.TrimSpace(resourceID)).Error; err != nil {
+				return notFound(err, "provider_resource_not_found", "Provider resource not found")
+			}
+			if !sameProviderAccountSnapshot(resource, expected) {
+				return NewHTTPError(http.StatusConflict, "provider_resource_changed", "Provider resource changed during the quota request")
+			}
+			return saveProviderResourceQuota(tx, resourceID, adapterType, snapshot, fetchedAt)
+		})
+	})
+}
+
+func (s *GormStore) saveProviderResourceQuota(resourceID string, adapterType string, snapshot string, fetchedAt time.Time) error {
+	return saveProviderResourceQuota(s.db, resourceID, adapterType, snapshot, fetchedAt)
+}
+
+func saveProviderResourceQuota(db *gorm.DB, resourceID string, adapterType string, snapshot string, fetchedAt time.Time) error {
 	observation := ProviderResourceObservation{
 		ResourceID:     strings.TrimSpace(resourceID),
 		AdapterType:    strings.TrimSpace(adapterType),
@@ -246,7 +273,7 @@ func (s *GormStore) SaveProviderResourceQuota(resourceID string, adapterType str
 		QuotaFetchedAt: &fetchedAt,
 		UpdatedAt:      time.Now().UTC(),
 	}
-	return s.db.Clauses(clause.OnConflict{
+	return db.Clauses(clause.OnConflict{
 		Columns: []clause.Column{{Name: "resource_id"}},
 		DoUpdates: clause.AssignmentColumns([]string{
 			"adapter_type",
@@ -269,6 +296,16 @@ func (s *GormStore) GetRequestDetail(requestID string) (map[string]any, error) {
 	var payload RequestPayloadLog
 	var payloadValue any
 	if err := s.db.First(&payload, "request_id = ?", requestID).Error; err == nil {
+		if payload.RequestChunked {
+			if full := reassemblePayloadChunks(s.db, requestID, "request"); full != "" {
+				payload.RequestBody = full
+			}
+		}
+		if payload.ResponseChunked {
+			if full := reassemblePayloadChunks(s.db, requestID, "response"); full != "" {
+				payload.ResponseBody = full
+			}
+		}
 		payloadValue = payload
 	}
 	return map[string]any{

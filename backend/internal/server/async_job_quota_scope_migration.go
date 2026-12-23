@@ -9,7 +9,7 @@ import (
 
 func asyncJobUserQuotaScopeMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version: 21, Name: "persist-async-job-user-quota-scope",
+		Version: 36, Name: "persist-async-job-user-quota-scope",
 		Go: addAsyncJobUserQuotaScope, ChecksumOverride: "tokenhub-schema-async-job-user-quota-scope-v1",
 		StatementBudget: 5,
 	}

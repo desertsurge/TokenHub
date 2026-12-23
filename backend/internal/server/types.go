@@ -37,6 +37,7 @@ const (
 	ProviderAnthropic        = "anthropic"
 	ProviderGemini           = "gemini"
 	ProviderKronk            = "kronk"
+	ProviderDify             = "dify"
 
 	ProviderResourceAPIKey             = "api_key"
 	ProviderResourceOpenAISubscription = "openai_subscription"
@@ -230,6 +231,8 @@ type UserQuotaTenant struct {
 
 type Model struct {
 	pricingPatch              *modelPricePatch
+	pricingReference          *modelPricingReference
+	pricingUnavailable        bool
 	ID                        string  `json:"id" gorm:"primaryKey"`
 	Name                      string  `json:"name" gorm:"uniqueIndex"`
 	Category                  string  `json:"category,omitempty" gorm:"index"`
@@ -284,6 +287,7 @@ type ProviderCatalogModel struct {
 // inventory, not a public API model: publication happens only through a
 // ModelRoute that connects a Model to this provider/upstream-model pair.
 type ProviderModel struct {
+	CallSupported             *bool   `json:"call_supported,omitempty" gorm:"-"`
 	ID                        string  `json:"id" gorm:"primaryKey"`
 	ProviderID                string  `json:"provider_id" gorm:"uniqueIndex:idx_provider_upstream;index"`
 	UpstreamModel             string  `json:"upstream_model" gorm:"uniqueIndex:idx_provider_upstream"`
@@ -354,6 +358,7 @@ type ProviderCreateRequest struct {
 	SensitiveHeaders            []string          `json:"sensitive_headers"`
 	Options                     map[string]string `json:"options"`
 	CatalogID                   string            `json:"catalog_id"`
+	PreserveCatalog             bool              `json:"preserve_catalog,omitempty"`
 	ModelCategory               string            `json:"model_category"`
 	SystemPromptTransformPolicy *string           `json:"system_prompt_transform_policy,omitempty"`
 	// ClaudeCodeAttributionPolicy is a legacy write-only alias for system prompt transform policy.
@@ -421,14 +426,18 @@ type ProviderResource struct {
 	LastCheckedAt          *time.Time                   `json:"last_checked_at,omitempty"`
 	CreatedAt              time.Time                    `json:"created_at"`
 	UpdatedAt              time.Time                    `json:"updated_at"`
+	replacementFields      map[string]bool
 }
 
 type ProviderResourceCredentials struct {
+	Replace        bool   `json:"replace,omitempty"`
+	SessionJSON    string `json:"session_json,omitempty"`
 	AuthType       string `json:"auth_type,omitempty"`
 	AccessToken    string `json:"access_token,omitempty"`
 	RefreshToken   string `json:"refresh_token,omitempty"`
 	IDToken        string `json:"id_token,omitempty"`
 	ClientID       string `json:"client_id,omitempty"`
+	ClientSecret   string `json:"client_secret,omitempty"`
 	Scopes         string `json:"scopes,omitempty"`
 	TokenType      string `json:"token_type,omitempty"`
 	ExpiresAt      string `json:"expires_at,omitempty"`
@@ -437,6 +446,8 @@ type ProviderResourceCredentials struct {
 	Email          string `json:"email,omitempty"`
 	OrganizationID string `json:"organization_id,omitempty"`
 	PlanType       string `json:"plan_type,omitempty"`
+
+	resourceSnapshot *ProviderResource
 }
 
 type ProviderResourceBulkResult struct {
@@ -489,35 +500,45 @@ type ModelRoutePolicy struct {
 }
 
 type Usage struct {
-	MeteringRaw              *metering.Units `json:"-"`
-	MeteringInvalid          bool            `json:"-"`
-	PromptTokens             int64           `json:"prompt_tokens"`
-	CachedInputTokens        int64           `json:"cached_input_tokens,omitempty"`
-	CacheWriteInputTokens    int64           `json:"cache_write_input_tokens,omitempty"`
-	CacheWrite5mInputTokens  int64           `json:"cache_write_5m_input_tokens,omitempty"`
-	CacheWrite1hInputTokens  int64           `json:"cache_write_1h_input_tokens,omitempty"`
-	InputAudioTokens         int64           `json:"input_audio_tokens,omitempty"`
-	CompletionTokens         int64           `json:"completion_tokens"`
-	ReasoningOutputTokens    int64           `json:"reasoning_output_tokens,omitempty"`
-	OutputAudioTokens        int64           `json:"output_audio_tokens,omitempty"`
-	AcceptedPredictionTokens int64           `json:"accepted_prediction_tokens,omitempty"`
-	RejectedPredictionTokens int64           `json:"rejected_prediction_tokens,omitempty"`
-	TotalTokens              int64           `json:"total_tokens"`
-	InputCostUSD             float64         `json:"input_cost_usd,omitempty"`
-	CacheReadCostUSD         float64         `json:"cache_read_cost_usd,omitempty"`
-	CacheWriteCostUSD        float64         `json:"cache_write_cost_usd,omitempty"`
-	OutputCostUSD            float64         `json:"output_cost_usd,omitempty"`
-	CostUSD                  float64         `json:"estimated_cost_usd,omitempty"`
-	ProviderCostUSD          float64         `json:"-"`
-	UpstreamRequestID        string          `json:"upstream_request_id,omitempty"`
-	ServedModel              string          `json:"served_model,omitempty"`
-	ModelETag                string          `json:"model_etag,omitempty"`
-	Transport                string          `json:"transport,omitempty"`
-	ResponseHeaders          http.Header     `json:"-"`
+	AudioDurationUnit    string                  `json:"audio_duration_unit,omitempty"`
+	DocumentCount        int                     `json:"document_count,omitempty"`
+	AudioDurationSeconds *float64                `json:"audio_duration_seconds,omitempty"`
+	AudioDurationSource  string                  `json:"audio_duration_source,omitempty"`
+	AudioDurationRaw     string                  `json:"audio_duration_raw,omitempty"`
+	TextEvidence         *TextUsageEvidence      `json:"text_evidence,omitempty"`
+	RetrievalEvidence    *RetrievalUsageEvidence `json:"retrieval_evidence,omitempty"`
+	MeteringRaw          *metering.Units         `json:"-"`
+	MeteringInvalid      bool                    `json:"-"`
+
+	PromptTokens             int64       `json:"prompt_tokens"`
+	CachedInputTokens        int64       `json:"cached_input_tokens,omitempty"`
+	CacheWriteInputTokens    int64       `json:"cache_write_input_tokens,omitempty"`
+	CacheWrite5mInputTokens  int64       `json:"cache_write_5m_input_tokens,omitempty"`
+	CacheWrite1hInputTokens  int64       `json:"cache_write_1h_input_tokens,omitempty"`
+	InputAudioTokens         int64       `json:"input_audio_tokens,omitempty"`
+	CompletionTokens         int64       `json:"completion_tokens"`
+	ReasoningOutputTokens    int64       `json:"reasoning_output_tokens,omitempty"`
+	OutputAudioTokens        int64       `json:"output_audio_tokens,omitempty"`
+	AcceptedPredictionTokens int64       `json:"accepted_prediction_tokens,omitempty"`
+	RejectedPredictionTokens int64       `json:"rejected_prediction_tokens,omitempty"`
+	TotalTokens              int64       `json:"total_tokens"`
+	InputCostUSD             float64     `json:"input_cost_usd,omitempty"`
+	CacheReadCostUSD         float64     `json:"cache_read_cost_usd,omitempty"`
+	CacheWriteCostUSD        float64     `json:"cache_write_cost_usd,omitempty"`
+	OutputCostUSD            float64     `json:"output_cost_usd,omitempty"`
+	CostUSD                  float64     `json:"estimated_cost_usd,omitempty"`
+	ProviderCostUSD          float64     `json:"-"`
+	UpstreamRequestID        string      `json:"upstream_request_id,omitempty"`
+	ServedModel              string      `json:"served_model,omitempty"`
+	ModelETag                string      `json:"model_etag,omitempty"`
+	Transport                string      `json:"transport,omitempty"`
+	ResponseHeaders          http.Header `json:"-"`
 	// RateLimitTokens is the total metered across every invoked failover attempt.
 	// It is internal quota state: billing, request logs and provider attribution
 	// continue to use the usage reported by the final route only.
 	RateLimitTokens int64 `json:"-" gorm:"-"`
+
+	providerTextEvidence *TextUsageEvidence
 }
 
 type UsageRecord struct {
@@ -597,13 +618,18 @@ type RequestLog struct {
 }
 
 type RequestPayloadLog struct {
-	ID                string    `json:"id" gorm:"primaryKey"`
-	RequestID         string    `json:"request_id" gorm:"uniqueIndex"`
-	RequestBody       string    `json:"request_body,omitempty"`
-	ResponseBody      string    `json:"response_body,omitempty"`
-	RequestTruncated  bool      `json:"request_truncated"`
-	ResponseTruncated bool      `json:"response_truncated"`
-	CreatedAt         time.Time `json:"created_at"`
+	ID                string `json:"id" gorm:"primaryKey"`
+	RequestID         string `json:"request_id" gorm:"uniqueIndex"`
+	RequestBody       string `json:"request_body,omitempty"`
+	ResponseBody      string `json:"response_body,omitempty"`
+	RequestTruncated  bool   `json:"request_truncated"`
+	ResponseTruncated bool   `json:"response_truncated"`
+	// Chunked marks snapshots stored in payload_chunks. When set, the inline
+	// body columns hold only a preview; GetRequestDetail reassembles the full
+	// text from the chunk references.
+	RequestChunked  bool      `json:"request_chunked"`
+	ResponseChunked bool      `json:"response_chunked"`
+	CreatedAt       time.Time `json:"created_at"`
 }
 
 type ImageJob struct {
@@ -642,9 +668,13 @@ type ImageJob struct {
 	TotalTokens                                                 int64      `json:"total_tokens,omitempty"`
 	ErrorCode                                                   string     `json:"error_code,omitempty"`
 	ErrorMessage                                                string     `json:"error_message,omitempty"`
-	CreatedAt                                                   time.Time  `json:"created_at"`
-	StartedAt                                                   *time.Time `json:"started_at,omitempty"`
-	CompletedAt                                                 *time.Time `json:"completed_at,omitempty"`
+	// WorkerInstance identifies the server instance that owns the job (its
+	// heartbeat instance ID). Recovery sweeps fail only jobs whose owner
+	// stopped, so overlapping replicas never fail each other's work.
+	WorkerInstance string     `json:"worker_instance,omitempty" gorm:"index"`
+	CreatedAt      time.Time  `json:"created_at"`
+	StartedAt      *time.Time `json:"started_at,omitempty"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
 }
 
 const (
@@ -1162,6 +1192,12 @@ type ResponsesRequest struct {
 	Reasoning    *ResponsesReasoning `json:"reasoning,omitempty"`
 	ServiceTier  string              `json:"service_tier,omitempty"`
 	raw          map[string]json.RawMessage
+	// imageStoreBoundary is the confirmed input-item hash list saved after a
+	// successful image continuation. It is not part of the Responses payload.
+	imageStoreBoundary string
+	// imageContinuation is shared by copies of this request. It is nil when
+	// this turn is not eligible to record or reuse a stored response.
+	imageContinuation *responsesImageContinuation
 }
 
 type ResponsesReasoning struct {
@@ -1175,7 +1211,7 @@ type ResponsesReasoning struct {
 func (r *ResponsesRequest) UnmarshalJSON(data []byte) error {
 	type requestAlias ResponsesRequest
 	var decoded requestAlias
-	if err := json.Unmarshal(data, &decoded); err != nil {
+	if err := decodeResponsesJSON(data, &decoded); err != nil {
 		return err
 	}
 	var raw map[string]json.RawMessage
@@ -1264,11 +1300,6 @@ func cloneRawJSON(source map[string]json.RawMessage, extra int) map[string]json.
 	return cloned
 }
 
-type EmbeddingsRequest struct {
-	Model string `json:"model"`
-	Input any    `json:"input"`
-}
-
 type RouteSelection struct {
 	MeteringSnapshot *meteringAttemptSnapshot `json:"-"`
 	Provider         Provider
@@ -1341,17 +1372,22 @@ type RoutedCall struct {
 }
 
 type CallContext struct {
-	JevResponseBound        bool
-	jevResponseBinding      *pendingJevResponseBinding
-	RoutingStrategyOverride string
-	RouteProtocol           string
-	RequestID               string
-	Project                 Project
-	Key                     APIKey
-	Model                   Model
-	RoutingPolicyID         string
-	RoutingPolicyScope      string
-	RoutingPolicyPriority   int
+	// Cache keys bind retrieval results to their input, caller and route contracts.
+	RerankCacheKey             string
+	EmbeddingCacheKey          string
+	JevResponseBound           bool
+	jevResponseBinding         *pendingJevResponseBinding
+	responsesImageStoreBinding *responsesImageStoreBinding
+	RoutingStrategyOverride    string
+	RouteProtocol              string
+
+	RequestID             string
+	Project               Project
+	Key                   APIKey
+	Model                 Model
+	RoutingPolicyID       string
+	RoutingPolicyScope    string
+	RoutingPolicyPriority int
 	// StartedAt is the database clock reading taken when the call was admitted:
 	// StartCall derives the quota buckets and the lease expiry from that reading
 	// so every replica agrees on them, and reports it here for callers that want
@@ -1452,15 +1488,4 @@ func latencyMillis(interval time.Duration) int64 {
 		return 0
 	}
 	return interval.Milliseconds()
-}
-
-func AllowedModelSet(models []string) map[string]bool {
-	set := make(map[string]bool, len(models))
-	for _, model := range models {
-		model = strings.TrimSpace(model)
-		if model != "" {
-			set[model] = true
-		}
-	}
-	return set
 }

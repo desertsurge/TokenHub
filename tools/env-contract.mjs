@@ -24,12 +24,14 @@ const VAR = "TOKENHUB_[A-Z0-9_]+";
 export const KNOWN_CONSUMERS = {
   "deploy/.env.example": new Map([
     ["TOKENHUB_IMAGE_TAG", "docker-compose image tag"],
+    ["TOKENHUB_CONTAINER_MEMORY_LIMIT", "bundled docker-compose memory and memory-plus-swap limits"],
     ["TOKENHUB_BACKEND_PORT", "docker-compose port publishing"],
     ["TOKENHUB_FRONTEND_PORT", "docker-compose port publishing"],
     ["TOKENHUB_BACKEND_REPLICAS", "docker-compose scale (remote-postgres)"],
     ["TOKENHUB_FRONTEND_REPLICAS", "docker-compose scale (remote-postgres)"],
     ["TOKENHUB_STOP_GRACE_PERIOD", "docker-compose stop_grace_period"],
     ["TOKENHUB_API_BASE_URL", "Next.js frontend runtime configuration"],
+    ["TOKENHUB_FRONTEND_BASE_PATH", "Next.js frontend build configuration"],
     ["TOKENHUB_NGINX_CLIENT_MAX_BODY_SIZE", "nginx load-balancer client_max_body_size (remote-postgres)"],
     ["TOKENHUB_POSTGRES_NETWORK", "docker-compose database network name"],
     ["TOKENHUB_POSTGRES_NETWORK_EXTERNAL", "docker-compose database network ownership"],

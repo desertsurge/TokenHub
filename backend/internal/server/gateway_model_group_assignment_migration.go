@@ -8,7 +8,7 @@ import (
 
 func gatewayModelGroupAssignmentMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version:          22,
+		Version:          37,
 		Name:             "add-gateway-model-group-assignments",
 		Go:               addGatewayModelGroupAssignmentSchema,
 		ChecksumOverride: "tokenhub-schema-gateway-model-group-assignments-v1",

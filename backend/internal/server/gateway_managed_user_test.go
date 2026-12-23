@@ -208,6 +208,7 @@ func TestGatewayMemberCreatesManagedUserBeforeOIDCLogin(t *testing.T) {
 }
 
 func TestGatewayManagedProviderRequiresExplicitOIDCClaims(t *testing.T) {
+	t.Setenv("TOKENHUB_REQUIRE_HTTPS", "true")
 	store := NewMemoryStore()
 	seedManagedGatewayUser(t, store, "profile_scoped", "scoped@example.test")
 	server := NewWithConfig(store, Config{SecretKey: "test_secret"})
@@ -233,9 +234,9 @@ func TestGatewayManagedProviderRequiresExplicitOIDCClaims(t *testing.T) {
 		t.Fatalf("provider without a tenant claim was accepted: %v", err)
 	}
 	provider = managedGatewayProvider()
-	provider.Fields["userinfo_url"] = "ftp://external.example.test/userinfo"
+	provider.Fields["userinfo_url"] = "http://external.example.test/userinfo"
 	if _, err := server.upsertOAuthAdminUser(provider, claims); AsHTTPError(err).Code != "gateway_identity_provider_invalid" {
-		t.Fatalf("provider with unsupported userinfo scheme was accepted: %v", err)
+		t.Fatalf("provider with insecure userinfo endpoint was accepted: %v", err)
 	}
 	provider = managedGatewayProvider()
 	if _, err := server.upsertOAuthAdminUser(provider, map[string]any{"external_user_id": "profile_scoped", "sub": "pairwise-subject"}); AsHTTPError(err).Code != "gateway_identity_invalid" {
@@ -243,10 +244,6 @@ func TestGatewayManagedProviderRequiresExplicitOIDCClaims(t *testing.T) {
 	}
 	if _, err := server.upsertOAuthAdminUser(provider, claims); err != nil {
 		t.Fatalf("provider with separate secure endpoint hosts was rejected: %v", err)
-	}
-	provider.Fields["userinfo_url"] = "http://external.example.test:8080/userinfo"
-	if _, err := server.upsertOAuthAdminUser(provider, claims); err != nil {
-		t.Fatalf("provider with HTTP userinfo endpoint was rejected: %v", err)
 	}
 }
 

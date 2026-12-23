@@ -28,7 +28,8 @@ describe("AdminConsole OAuth bootstrap", () => {
 
       render(<AdminConsole defaultBaseURL={baseURL} />);
 
-      expect(await screen.findByText("OAuth 登录失败")).toBeVisible();
+      const code = error === "gateway_identity_conflict" ? "unknown_error" : error;
+      expect(await screen.findByText(`OAuth 登录失败（${code}），请重试或联系管理员。`)).toBeVisible();
       expect(window.location.hash).toBe("");
       expect(window.sessionStorage.getItem(oauthBaseURLStorageKey)).toBeNull();
       expect(window.sessionStorage.getItem(sessionStorageKey)).toBeNull();

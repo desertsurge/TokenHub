@@ -25,14 +25,19 @@ import (
 )
 
 const (
-	imageJobStatusQueued     = "queued"
-	imageJobStatusRunning    = "running"
-	imageJobStatusCompleted  = "completed"
-	imageJobStatusFailed     = "failed"
+	imageJobStatusQueued    = "queued"
+	imageJobStatusRunning   = "running"
+	imageJobStatusCompleted = "completed"
+	imageJobStatusFailed    = "failed"
+	// imageJobStatusFailing is a transient claim marker used by recovery to
+	// atomically transition rows before refunding them. It is never visible
+	// outside the claiming transaction.
+	imageJobStatusFailing    = "failing"
 	imageDownloadTTL         = 24 * time.Hour
 	maxGeneratedImageBytes   = 64 << 20
 	maxImageEditRequestBytes = 128 << 20
 	maxInputImageBytes       = 50 << 20
+	maxImageEditInputCount   = 16
 	maxImageTextFieldBytes   = 1 << 20
 	openAIImageModelName     = "gpt-image-2"
 )
@@ -178,70 +183,25 @@ func (s *Server) handleImageEdits(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	if !strings.HasPrefix(strings.ToLower(r.Header.Get("content-type")), "multipart/form-data") {
-		writeError(w, r, NewHTTPError(http.StatusUnsupportedMediaType, "invalid_content_type", "Image edits require multipart/form-data"))
-		return
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxImageEditRequestBytes)
-	multipartReader, err := r.MultipartReader()
-	if err != nil {
-		writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_image_edit", err.Error()))
-		return
-	}
-	fields := make(map[string]string)
-	inputs := make([]uploadedImage, 0, 1)
+	var request imageGenerationRequest
+	var inputs []uploadedImage
 	var mask *uploadedImage
-	for {
-		part, partErr := multipartReader.NextPart()
-		if partErr == io.EOF {
-			break
-		}
-		if partErr != nil {
-			writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_image_edit", partErr.Error()))
-			return
-		}
-		name := part.FormName()
-		switch name {
-		case "image", "image[]":
-			data, readErr := readUploadedImagePart(part)
-			_ = part.Close()
-			if readErr != nil {
-				writeError(w, r, readErr)
-				return
-			}
-			inputs = append(inputs, uploadedImage{role: "input", data: data})
-		case "mask":
-			data, readErr := readUploadedImagePart(part)
-			_ = part.Close()
-			if readErr != nil {
-				writeError(w, r, readErr)
-				return
-			}
-			if mask != nil {
-				writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_image_edit", "Only one mask is supported"))
-				return
-			}
-			mask = &uploadedImage{role: "mask", data: data}
-		default:
-			data, readErr := io.ReadAll(io.LimitReader(part, maxImageTextFieldBytes+1))
-			_ = part.Close()
-			if readErr != nil || len(data) > maxImageTextFieldBytes {
-				writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_image_edit", "Multipart text field is too large or unreadable"))
-				return
-			}
-			fields[name] = string(data)
-		}
+	contentType := strings.ToLower(strings.TrimSpace(r.Header.Get("content-type")))
+	r.Body = http.MaxBytesReader(w, r.Body, maxImageEditRequestBytes)
+	switch {
+	case strings.HasPrefix(contentType, "multipart/form-data"):
+		request, inputs, mask, err = decodeMultipartImageEdit(r)
+	case strings.HasPrefix(contentType, "application/json") && s.isNativeImageEditRequest(r):
+		request, inputs, err = decodeNativeCodexImageEdit(r)
+		s.applyImageGenerationRequestAliases(r, &request)
+		request.ResponseFormat = "b64_json"
+	default:
+		writeError(w, r, NewHTTPError(http.StatusUnsupportedMediaType, "invalid_content_type", "Image edits require multipart/form-data or a recognized native client JSON request"))
+		return
 	}
-	request := imageGenerationRequest{
-		Model: fields["model"], Prompt: fields["prompt"], Quality: fields["quality"],
-		Size: fields["size"], ResponseFormat: fields["response_format"],
-	}
-	if rawN := strings.TrimSpace(fields["n"]); rawN != "" {
-		request.N, err = strconv.Atoi(rawN)
-		if err != nil {
-			writeError(w, r, NewHTTPError(http.StatusBadRequest, "invalid_image_count", "n must be an integer"))
-			return
-		}
+	if err != nil {
+		writeError(w, r, err)
+		return
 	}
 	if err := s.normalizeImageGenerationRequest(&request); err != nil {
 		writeError(w, r, err)
@@ -249,6 +209,10 @@ func (s *Server) handleImageEdits(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(inputs) == 0 {
 		writeError(w, r, NewHTTPError(http.StatusBadRequest, "missing_image", "At least one image is required"))
+		return
+	}
+	if len(inputs) > maxImageEditInputCount {
+		writeError(w, r, NewHTTPError(http.StatusBadRequest, "too_many_images", "Image edits support at most 16 input images"))
 		return
 	}
 	if mask != nil && !s.imageModelSupportsMask(request.Model) {
@@ -493,6 +457,7 @@ func (s *Server) startImageCall(w http.ResponseWriter, r *http.Request, project 
 }
 
 func (s *Server) createImageJobForRequest(w http.ResponseWriter, r *http.Request, project Project, key APIKey, request imageGenerationRequest, job ImageJob, prompt string) (ImageJob, CallContext, bool, bool, error) {
+	job.WorkerInstance = s.store.InstanceID()
 	if atomicStore, ok := s.store.(*GormStore); ok {
 		persisted, call, err := atomicStore.CreateImageJobWithAdmission(s.imageContext, project, key, request.Model, EstimateTextTokens(prompt), job, prompt)
 		if err == nil {
@@ -615,17 +580,44 @@ func (s *Server) enqueueImageJob(work imageJobWork) error {
 }
 
 func (s *Server) Shutdown(ctx context.Context) error {
-	// The instance heartbeat stays published until every database worker has
-	// stopped: contract preflight must keep seeing this instance through the
-	// drain, on every exit path.
+	overviewDone := s.overviewBackfillDone
+	if s.overviewBackfillCancel != nil {
+		s.overviewBackfillCancel()
+		// Closing an unstarted lifecycle is immediate and also prevents a
+		// scheduler start racing with shutdown from launching new work.
+		s.overviewBackfillStart.Do(func() {
+			if overviewDone != nil {
+				close(overviewDone)
+			}
+		})
+	}
+	// Keep the heartbeat while an interrupted projection still drains. Native
+	// credential persistence retains its existing unconditional cleanup below.
 	if s.stopHeartbeat != nil {
-		defer s.stopHeartbeat()
+		defer func() {
+			if overviewDone != nil {
+				select {
+				case <-overviewDone:
+				default:
+					return
+				}
+			}
+			s.stopHeartbeat()
+		}()
 	}
 	// Traces are flushed last, once every producer of completions has stopped.
 	// Deferring it also makes the flush survive the early returns below: failing to
 	// drain the image queue is bad, failing to drain it and silently discarding
 	// every buffered trace is worse.
 	defer s.shutdownTracing()
+	defer s.shutdownProviderRuntimes()
+	if overviewDone != nil {
+		select {
+		case <-overviewDone:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
 	s.responseWorkerStop.Do(func() {
 		s.responseCancel()
 	})
@@ -659,6 +651,16 @@ func (s *Server) Shutdown(ctx context.Context) error {
 			return err
 		}
 	}
+	if s.providerMonitoring != nil {
+		if err := s.providerMonitoring.Shutdown(ctx); err != nil {
+			return err
+		}
+	}
+	if s.providerCatalogSync != nil {
+		if err := s.providerCatalogSync.Shutdown(ctx); err != nil {
+			return err
+		}
+	}
 	if s.pluginBackgroundRunner != nil {
 		if err := s.pluginBackgroundRunner.Shutdown(ctx); err != nil {
 			return err
@@ -686,7 +688,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 				close(work.done)
 			}
 		default:
-			if _, err := s.store.FailUnfinishedImageJobs("image_worker_stopped", "Image generation stopped because the server shut down"); err != nil {
+			if _, err := s.store.FailUnfinishedImageJobs(s.store.InstanceID(), "image_worker_stopped", "Image generation stopped because the server shut down"); err != nil {
 				return err
 			}
 			return nil
@@ -1476,23 +1478,4 @@ func (s *Server) filterAndPrioritizeProviderImageCapabilityRoutes(routes []Route
 		prioritized = append(prioritized, recoveryDue[1:]...)
 	}
 	return prioritized
-}
-
-func imageJobErrorStatus(code string) int {
-	switch code {
-	case "codex_image_forbidden", "model_not_allowed":
-		return http.StatusForbidden
-	case "codex_image_account_unavailable", "image_provider_unavailable", "provider_unavailable":
-		return http.StatusServiceUnavailable
-	case "codex_account_auth_failed", "image_authorization_lost":
-		return http.StatusUnauthorized
-	case "codex_rate_limited", "codex_quota_exhausted":
-		return http.StatusTooManyRequests
-	case "image_generation_timeout":
-		return http.StatusGatewayTimeout
-	case "missing_prompt", "invalid_input_image", "image_mask_not_supported":
-		return http.StatusBadRequest
-	default:
-		return http.StatusBadGateway
-	}
 }

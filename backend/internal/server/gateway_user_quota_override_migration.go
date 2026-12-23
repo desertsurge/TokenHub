@@ -8,7 +8,7 @@ import (
 
 func gatewayUserQuotaOverrideMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version: 26, Name: "add-gateway-user-quota-overrides",
+		Version: 41, Name: "add-gateway-user-quota-overrides",
 		Go: addGatewayUserQuotaOverrideSchema, ChecksumOverride: "tokenhub-schema-gateway-user-quota-overrides-v1",
 		StatementBudget: 2,
 	}

@@ -20,7 +20,7 @@ Console login tokens cannot call model APIs. Use a project API key from **Key Ma
 1. Open **Key Management** and create or copy an API key. New keys are shown only once.
 2. TokenHub automatically attributes a personal key to an assigned project, or to the platform default project when none is assigned.
 3. Call `GET /v1/models` to see the model list available to that key.
-4. Use one model ID in `POST /v1/chat/completions`, `POST /v1/messages`, `POST /v1/responses`, or `POST /v1/embeddings`.
+4. Use one model ID in `POST /v1/chat/completions`, `POST /v1/messages`, `POST /v1/responses`, `POST /v1/embeddings`, or `POST /v1/rerank`.
 5. Review **Usage Analytics** and **Request Logs** for requests, tokens, cost, and errors.
 
 Every signed-in user can open **Usage Analytics** to see **Current User Quota**. This session-bound view shows the user's aggregate RPM, TPM, concurrency, and current UTC minute/day/month request, token, and cost consumption without accepting a selectable user ID. Per-Key effective quota remains available from **Key Management**.
@@ -39,7 +39,7 @@ Creating a key opens this setup window automatically with the complete key, read
 
 In **Key Management**, select **Usage** for a Key to open its dedicated usage page. The page reports requests, success rate, latency, detailed token categories, estimated client cost, model and error breakdowns, and paginated request details. Use the 7-, 30-, or 90-day presets, or select a custom UTC range of up to 366 days.
 
-The quota section compares the current UTC day and month counters with the effective limits after Key, Project, Team, and global quota policies are combined. Usage belongs only to the selected saved Key ID. A rotated predecessor or successor is shown as related information but is never merged into the totals. Request payloads, when audit capture is enabled, follow the existing redaction and truncation rules; the complete API Key is never returned.
+The quota section compares the current day and month counters in the administrator-configured quota timezone (`quota_timezone`, UTC by default) with the effective limits after Key, Project, Team, and global quota policies are combined. Daily quotas reset at midnight in that timezone, and monthly quotas reset at midnight on the first day of the month. Usage date filters remain in UTC. Usage belongs only to the selected saved Key ID. A rotated predecessor or successor is shown as related information but is never merged into the totals. Request payloads, when audit capture is enabled, follow the existing redaction and truncation rules; the complete API Key is never returned.
 
 ## Test a Model in the Playground
 
@@ -195,7 +195,7 @@ curl --request POST \
   }'
 ```
 
-Native Anthropic routes preserve Anthropic content blocks and beta headers. OpenAI-compatible routes translate text, images, client tools, tool results, parallel tool calls, and streaming events. Anthropic server tools that cannot be represented by an OpenAI-compatible provider return `400 unsupported_tool`.
+Native Anthropic routes preserve Anthropic content blocks and beta headers. OpenAI-compatible routes translate text, images, client tools, tool results, parallel tool calls, and streaming events. A content block or tool result the OpenAI wire format cannot carry, such as the `document` block Claude Code returns after reading a PDF, degrades to a bracketed text marker instead of failing the request, because a rejected block stays in history and would fail every later turn. Anthropic server tools that cannot be represented by an OpenAI-compatible provider return `400 unsupported_tool`.
 
 For OpenAI-compatible routes, Provider and Provider Resource `options` can adapt Claude reasoning controls to the upstream vocabulary. `reasoning_effort_map` is a JSON object such as `{"minimal":"low","xhigh":"max"}`; `reasoning_effort_values` is a comma-separated allowlist; `reasoning_effort_unsupported` is `omit` (default), `reject`, or the explicitly opted-in `passthrough`; and `reasoning_budget_map` maps maximum token counts plus optional `*` fallback to effort values, for example `{"2048":"low","8192":"medium","*":"max"}`. Resource options override Provider options. TokenHub translates `thinking.type=disabled` to `none`, leaves `adaptive` at the upstream default unless an explicit effort exists, and maps `enabled` with `budget_tokens`. An explicit `output_config.effort` overrides top-level `effort` and the budget-derived value. Set `preserve_reasoning_content=true` only when the upstream accepts its own `reasoning_content` on later assistant messages. OpenAI-compatible `reasoning_content` is returned to Claude clients as ordered `thinking` / `thinking_delta` blocks with a TokenHub replay signature.
 
@@ -203,7 +203,7 @@ Models routed to an OpenAI Codex Subscription account work through the same Mess
 
 On Codex-backed Messages routes, `max_tokens`, `temperature`, `top_p`, `stop_sequences`, and Anthropic structured-output formatting cannot be enforced because the subscription upstream does not support their equivalent request fields.
 
-Claude Code requests that enable `mid-conversation-system-2026-04-07` may include `system` entries inside `messages`. TokenHub preserves those entries on native Anthropic routes and translates them into ordered system messages on OpenAI-compatible routes. Without that beta, `messages` continues to accept only `user` and `assistant` roles.
+Claude Code requests may include `system` entries inside `messages` without the legacy `mid-conversation-system-2026-04-07` beta header, matching [Anthropic's current Messages API](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages). TokenHub preserves their positions and content on native Anthropic routes; the upstream still determines supported models, placement, and beta-only features. OpenAI-compatible routes continue translating text-only entries into ordered system messages, without moving them to the beginning or merging them into the top-level system prompt. An upstream that rejects mid-conversation system messages remains unsupported for these requests; use a compatible native Anthropic route instead.
 
 Configure local Claude Code with the TokenHub host URL, without the `/v1` suffix:
 
@@ -246,7 +246,7 @@ Gemini CLI can connect directly to TokenHub's native Gemini `v1beta` surface and
 
 `POST /v1/images/generations` accepts the OpenAI-compatible `model`, `prompt`, `quality`, `size`, `n`, and `response_format` fields. Use the public virtual model `model: "codex-gpt-image-2"` and `n: 1`. `gpt-image-2` normally remains a separate standard API model. As a narrow compatibility exception, TokenHub maps a generation request marked by a Codex `originator` or `x-codex-image-turn-id` header to `codex-gpt-image-2` and returns `b64_json`; the API key must allow `codex-gpt-image-2`. Add `Prefer: respond-async` to receive an image job, then poll `GET /v1/image-jobs/{id}`.
 
-`POST /v1/images/edits` accepts multipart reference images in `image` or `image[]`. `gpt-image-2` forwards one `mask` to the OpenAI API; mask edits are not available through Codex subscription accounts. TokenHub sends image requests directly to the Codex subscription Images endpoint without installing or starting Codex CLI, keeps prompts encrypted in the database, retains input and output images on the server, and returns signed download URLs valid for 24 hours. The files remain stored after a URL expires; polling the job creates a new URL. The selected Codex account must have image-generation entitlement.
+`POST /v1/images/edits` normally accepts up to 16 multipart reference images in `image` or `image[]`. As a narrow native-client exception, requests marked by a configured image-alias header or originator prefix may use `application/json` with Base64 data URLs in `images[].image_url`. For Codex-marked JSON edits, TokenHub maps `gpt-image-2` to `codex-gpt-image-2` and always returns `b64_json`; each decoded image is limited to 50 MB and the whole request to 128 MB. Ordinary JSON clients still receive `415 invalid_content_type`. `gpt-image-2` forwards one multipart `mask` to the OpenAI API; mask edits are not available through Codex subscription accounts. TokenHub sends image requests directly to the Codex subscription Images endpoint without installing or starting Codex CLI, keeps prompts encrypted in the database, retains input and output images on the server, and returns signed download URLs valid for 24 hours. The files remain stored after a URL expires; polling the job creates a new URL. The selected Codex account must have image-generation entitlement.
 
 Image jobs have a five-minute default execution timeout controlled by `TOKENHUB_IMAGE_JOB_TIMEOUT_SECONDS`.
 

@@ -86,7 +86,7 @@ func VerifySchemaSemantics(ctx context.Context, databaseURL string) error {
 // Startup and the maintenance CLI share this registry so existing databases
 // receive every compatible schema expansion after the adoption baseline.
 func SchemaMigrationRegistry() []dbschema.Migration {
-	return []dbschema.Migration{
+	return append(enterpriseUpstreamOverviewMigrations(), []dbschema.Migration{
 		meteringMigration(),
 		auditCorrelationMigration(),
 		jevResponseBindingMigration(),
@@ -102,27 +102,19 @@ func SchemaMigrationRegistry() []dbschema.Migration {
 		gatewayPrincipalEmailMigration(),
 		gatewayExistingUserLinkMigration(),
 		adminOAuthNonceNullabilityMigration(),
+		enterpriseUpstreamMigration(mediaTaskBindingMigration()),
+		enterpriseUpstreamMigration(usageWindowIndexesMigration()),
+		enterpriseUpstreamMigration(subscriptionOAuthRegistrationMigration()),
+		enterpriseUpstreamMigration(responsesImageStoreMigration()),
+		enterpriseUpstreamMigration(payloadChunkDedupMigration()),
+		gatewayHistorySchemaMigration(),
+		gatewayHistoryStorageMigration(),
 		asyncJobUserQuotaScopeMigration(),
 		gatewayModelGroupAssignmentMigration(),
 		gatewayModelGroupEnforcementMigration(),
 		gatewayModelGroupPolicyRevisionMigration(),
 		modelGroupQuotaAdmissionMigration(),
 		gatewayUserQuotaOverrideMigration(),
-		{
-			Version:          7,
-			Name:             "add-gateway-control-plane-schema-sqlite",
-			Dialect:          dbschema.DialectSQLite,
-			Go:               gatewaySchemaMigrationSQLite,
-			ChecksumOverride: "tokenhub-schema-gateway-control-plane-sqlite-v1",
-			StatementBudget:  80,
-		},
-		{
-			Version:          8,
-			Name:             "add-gateway-control-plane-schema-postgres",
-			Dialect:          dbschema.DialectPostgres,
-			Statements:       gatewaySchemaMigrationPostgresStatements,
-			ChecksumOverride: "tokenhub-schema-gateway-control-plane-postgres-v1",
-		},
 		{
 			Version:          2,
 			Name:             "add-granular-billing-columns-sqlite",
@@ -172,7 +164,45 @@ func SchemaMigrationRegistry() []dbschema.Migration {
 					ADD COLUMN IF NOT EXISTS "redis_user_lease_held" boolean`,
 			},
 		},
+		{
+			// Upstream version 7 follows the deployed enterprise registry at 19.
+			Version: 19,
+			Name:    "add-image-job-worker-instance",
+			Go:      addImageJobWorkerInstance,
+			// The column plus its index per dialect.
+			StatementBudget:  8,
+			ChecksumOverride: "tokenhub-schema-image-job-worker-instance-v1",
+		},
+	}...)
+}
+
+func addImageJobWorkerInstance(ctx context.Context, db dbschema.MigrationExecer) error {
+	// current_schema() is available on PostgreSQL; SQLite reports an ordinary
+	// statement error without aborting its transaction, so this stays a safe,
+	// read-only dialect probe (same pattern as the audit correlation migration).
+	var schema string
+	if err := db.QueryRowContext(ctx, `SELECT current_schema()`).Scan(&schema); err == nil {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE "image_jobs" ADD COLUMN IF NOT EXISTS "worker_instance" text`); err != nil {
+			return fmt.Errorf("add postgres column image_jobs.worker_instance: %w", err)
+		}
+		if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS "idx_image_jobs_worker_instance" ON "image_jobs" ("worker_instance")`); err != nil {
+			return fmt.Errorf("index postgres column image_jobs.worker_instance: %w", err)
+		}
+		return nil
 	}
+	exists, err := sqliteColumnExists(ctx, db, "image_jobs", "worker_instance")
+	if err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := db.ExecContext(ctx, `ALTER TABLE "image_jobs" ADD COLUMN "worker_instance" text`); err != nil {
+			return fmt.Errorf("add sqlite column image_jobs.worker_instance: %w", err)
+		}
+	}
+	if _, err := db.ExecContext(ctx, `CREATE INDEX IF NOT EXISTS "idx_image_jobs_worker_instance" ON "image_jobs" ("worker_instance")`); err != nil {
+		return fmt.Errorf("index sqlite column image_jobs.worker_instance: %w", err)
+	}
+	return nil
 }
 
 func addGranularBillingColumnsSQLite(ctx context.Context, db dbschema.MigrationExecer) error {

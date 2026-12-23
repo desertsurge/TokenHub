@@ -7,12 +7,63 @@ import { findProvider, modelRoutesFor } from "../domain/entities";
 import { compactNumber, routeStrategyLabel } from "../domain/formatting";
 import { enumOptionLabel, enumValueLabel, providerTypeLabel, splitList } from "../domain/labels";
 import { providerCatalogEntriesFromPluginCapabilities } from "../domain/provider-plugin-catalog";
-import { activeLanguage, clearCustomValidity, handleRequiredFieldInvalid, selectedModelsText, selectedOptionsText, translatedCell, tx } from "../i18n/runtime";
+import { clearCustomValidity, formatLocaleNumber, formatTranslationTemplate, handleRequiredFieldInvalid, selectedModelsText, selectedOptionsText, translatedCell, tx } from "../i18n/runtime";
 import { PaginationControls, usePagination } from "./pagination";
 import { useModalFocus } from "./modal-focus";
 
 function HiddenSelectIndicator() {
   return null;
+}
+
+export function SearchableSelect({
+  id,
+  label,
+  help,
+  placeholder,
+  options,
+  value,
+  onChange,
+  disabled,
+  clearable,
+  required,
+}: {
+  id: string;
+  label: string;
+  help?: string;
+  placeholder?: string;
+  options: { value: string; label: string }[];
+  value: string;
+  onChange: (value: string) => void;
+  disabled?: boolean;
+  clearable?: boolean;
+  required?: boolean;
+}) {
+  const translatedOptions = options.map((option) => ({ ...option, label: tx(option.label) }));
+  const selected = translatedOptions.find((option) => option.value === value) ?? (value ? { value, label: value } : null);
+  return (
+    <div className="field tag-select-field">
+      <label htmlFor={id}>{tx(label)}</label>
+      <Select
+        className="tag-select"
+        classNamePrefix="tag-select"
+        components={{ IndicatorSeparator: HiddenSelectIndicator }}
+        filterOption={(option, input) => !input || `${option.label} ${option.value}`.toLowerCase().includes(input.toLowerCase())}
+        inputId={id}
+        instanceId={id}
+        isClearable={clearable ?? !required}
+        isDisabled={disabled}
+        isSearchable
+        noOptionsMessage={() => tx("没有匹配的选项")}
+        onChange={(next) => { onChange(next?.value ?? ""); }}
+        openMenuOnFocus
+        options={translatedOptions}
+        placeholder={tx(placeholder ?? "请选择")}
+        tabSelectsValue={false}
+        value={selected}
+      />
+      {help ? <small>{tx(help)}</small> : null}
+    </div>
+  );
 }
 
 export function ConfirmDialog({
@@ -48,9 +99,9 @@ export function ConfirmDialog({
 }
 
 export function issuedKeyCloseCountdownLabel(seconds: number) {
-  if (activeLanguage === "en") return `Close in ${seconds}s`;
-  if (activeLanguage === "ja") return `${seconds} 秒後に閉じる`;
-  return `${seconds}s 后可关闭`;
+  return formatTranslationTemplate(tx("{seconds}s 后可关闭"), {
+    seconds: formatLocaleNumber(seconds),
+  });
 }
 
 export function FieldInput({
@@ -163,6 +214,24 @@ export function FieldInput({
     );
   }
   if (field.type === "select" || field.type === "multi-select") {
+    if (field.searchable) {
+      return (
+        <div data-field-key={field.key}>
+          <SearchableSelect
+            clearable={!field.required}
+            disabled={readOnly}
+            help={field.help}
+            id={inputName}
+            label={field.label}
+            onChange={onChange}
+            options={options}
+            placeholder={field.placeholder}
+            required={field.required}
+            value={value}
+          />
+        </div>
+      );
+    }
     return (
       <label className="field" data-field-key={field.key}>
         <span>{tx(field.label)}</span>
@@ -237,6 +306,7 @@ export function FieldInput({
         name={inputName}
         value={value}
         type={field.type === "number" ? "number" : field.type === "password" ? "password" : "text"}
+        step={field.step}
         onChange={(event) => { clearCustomValidity(event); onChange(event.target.value); }}
         onInvalid={handleRequiredFieldInvalid}
         placeholder={tx(field.placeholder)}

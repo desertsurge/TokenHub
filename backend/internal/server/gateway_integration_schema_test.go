@@ -15,8 +15,8 @@ func TestGatewayIntegrationMigrationIsRegistered(t *testing.T) {
 		registered[migration.Version] = migration.Name
 	}
 	for version, name := range map[int64]string{
-		7:  "add-gateway-control-plane-schema-sqlite",
-		8:  "add-gateway-control-plane-schema-postgres",
+		7:  "add-gateway-integration-schema",
+		8:  "complete-gateway-integration-schema",
 		9:  "add-gateway-managed-users",
 		10: "add-admin-oauth-oidc-nonce",
 		11: "add-gateway-cost-center-projections",
@@ -25,14 +25,14 @@ func TestGatewayIntegrationMigrationIsRegistered(t *testing.T) {
 		16: "add-gateway-principal-email",
 		17: "add-gateway-existing-user-link",
 		18: "normalize-admin-oauth-nonce-nullability",
-		19: "add-gateway-integration-schema",
-		20: "complete-gateway-integration-schema",
-		21: "persist-async-job-user-quota-scope",
-		22: "add-gateway-model-group-assignments",
-		23: "add-gateway-model-group-enforcement",
-		24: "add-gateway-model-group-policy-snapshot-revision",
-		25: "persist-model-group-user-quota-admissions",
-		26: "add-gateway-user-quota-overrides",
+		34: "reconcile-gateway-integration-schema",
+		35: "reconcile-gateway-integration-storage",
+		36: "persist-async-job-user-quota-scope",
+		37: "add-gateway-model-group-assignments",
+		38: "add-gateway-model-group-enforcement",
+		39: "add-gateway-model-group-policy-snapshot-revision",
+		40: "persist-model-group-user-quota-admissions",
+		41: "add-gateway-user-quota-overrides",
 	} {
 		if registered[version] != name {
 			t.Errorf("migration version %d = %q, want %q", version, registered[version], name)

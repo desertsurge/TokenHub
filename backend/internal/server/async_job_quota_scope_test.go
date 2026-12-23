@@ -124,7 +124,7 @@ func TestAsyncQuotaScopeAmbiguityLeavesRecoveryCountersUnchanged(t *testing.T) {
 					}
 					var err error
 					if image {
-						_, err = store.FailUnfinishedImageJobs("restarted", "restart")
+						_, err = store.FailAbandonedImageJobs("restarted", "restart")
 					} else {
 						_, _, _, err = store.RecoverResponseJobs(time.Minute)
 					}

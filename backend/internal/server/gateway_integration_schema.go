@@ -15,7 +15,7 @@ import (
 // manually repaired databases accept the migration without changes.
 func gatewayIntegrationMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version:          19,
+		Version:          7,
 		Name:             "add-gateway-integration-schema",
 		Go:               addGatewayIntegrationSchema,
 		ChecksumOverride: "tokenhub-schema-gateway-integration-v1",
@@ -24,15 +24,29 @@ func gatewayIntegrationMigration() dbschema.Migration {
 }
 
 // gatewayIntegrationStorageMigration completes fields and indexes used by the
-// credential and analytics paths that were not included in version 19.
+// credential and analytics paths that were not included in version 7.
 func gatewayIntegrationStorageMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version:          20,
+		Version:          8,
 		Name:             "complete-gateway-integration-schema",
 		Go:               completeGatewayIntegrationSchema,
 		ChecksumOverride: "tokenhub-schema-gateway-integration-storage-v1",
 		StatementBudget:  10,
 	}
+}
+
+func gatewayHistorySchemaMigration() dbschema.Migration {
+	migration := gatewayIntegrationMigration()
+	migration.Version = 34
+	migration.Name = "reconcile-gateway-integration-schema"
+	return migration
+}
+
+func gatewayHistoryStorageMigration() dbschema.Migration {
+	migration := gatewayIntegrationStorageMigration()
+	migration.Version = 35
+	migration.Name = "reconcile-gateway-integration-storage"
+	return migration
 }
 
 var gatewayAPIKeyColumns = []string{

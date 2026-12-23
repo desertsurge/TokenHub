@@ -4,6 +4,8 @@ TokenHub evolves its database with explicit, forward-only migrations. This page 
 
 This page is the repository's normative source for the database evolution lifecycle and safety contract implemented by `backend/internal/dbschema`, the maintenance CLI, managed upgrades, and CI.
 
+The enterprise integration release preserves its deployed baseline and migrations 2–18, including their recorded checksums. Upstream expansions 7–21 are registered as enterprise versions 19–33 in the same order. This retains both the Gateway projections and newer media, subscription OAuth, overview, and audit payload storage. The compatibility target is 33. A database carrying upstream-only migration numbers has a different ledger and is not interchangeable with an enterprise database; startup detects checksum conflicts rather than silently adopting that history.
+
 ## Model
 
 - **Adoption baseline.** Every database carries a migration ledger (`schema_migrations`). Databases created by older releases are adopted on the next start: the frozen schema flow completes them, they are semantically verified against a reference snapshot, and the baseline row is recorded. Fresh databases are created from frozen baseline SQL, not from the ORM flow.
@@ -21,6 +23,7 @@ The main binary ships a `db` subcommand:
 
 ```bash
 tokenhub db status                                  # ledger, backfills, live instances
+tokenhub db preflight                               # read-only PostgreSQL ledger and pending migrations
 tokenhub db verify                                  # ledger checksums + semantic schema check
 tokenhub db prepare                                 # startup-compatible adoption + expands, without serving
 tokenhub db migrate                                 # apply pending expand migrations
@@ -31,6 +34,8 @@ tokenhub db contract --backup-reference <ref> --maintenance
 
 The database is resolved from `TOKENHUB_DATABASE_URL` (or the default SQLite path).
 
+`db preflight` requires PostgreSQL and an existing adoption baseline. It checks migration checksums and dirty state and reports pending expand and contract migrations without initializing the ledger, running backfills, or creating a schema reference. Run it before confirming an upgrade; use `db verify` separately for the full schema check after migration.
+
 `contract` requires all of the following before it executes anything: every data backfill complete, no live instance heartbeats, an operator-verified backup reference, and an explicit maintenance assertion. For SQLite, create the built-in backup first; for PostgreSQL, provide the external backup reference that you verified yourself.
 
 ## Operational notes
@@ -38,7 +43,7 @@ The database is resolved from `TOKENHUB_DATABASE_URL` (or the default SQLite pat
 - A startup error `checksum_mismatch (version 4)` can result from the historical metering migration checksum regression. Use a release containing the compatibility fix, then run `tokenhub db prepare` and `tokenhub db verify` before restarting normally. It recognizes both the original SQL checksum and the exact intermediate `tokenhub-schema-metering-evidence-v2` value, preserves existing ledger rows, and leaves audit correlation changes in migration 5. Other checksum mismatches still refuse startup; do not delete the database or edit its ledger to bypass verification. `db repair` is for dirty migrations and does not resolve this clean-ledger mismatch.
 - `tokenhub db migrate` on a database without an adoption baseline points you at a normal server start: adoption happens there, inside the serialized schema section.
 - A refused contract tells you which precondition failed; nothing was executed.
-- After a rollback to a previous release, the previous release keeps working on the current database; when the newer release returns, it re-verifies the ledger and continues.
+- Rollback requires a target release whose runner and declared compatibility range support the current ledger. The shipped v0.11.0 runner rejects the newer overview migrations. Coordinate a compatible bridge release before production rollout to preserve the supported rollback window. A compatible newer release re-verifies the ledger when it returns. See [Admin Overview and Alert History](development/admin-overview.md).
 - A managed upgrade runs the target release's own binary against the database first: `db prepare` executes the serialized startup-compatible adoption and expand flow without publishing a serving heartbeat, so supported pre-ledger databases can be prepared before activation; `db verify` then verifies the resulting ledger and schema semantically. The target is activated only after both pass. If the activated release then fails its first boot, the previous release is re-activated automatically once (only when the upgrade ran no contract and the previous release's compatibility record covers the database state); a second failure stops version switching for operator recovery.
 - The admin console shows the read-only database evolution section (state version, readiness, compatibility range, backfills, live instances); contract and repair operations are CLI-only by design.
 

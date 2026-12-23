@@ -99,14 +99,6 @@ func TestGatewaySchemaHistoryRemainsForwardCompatible(t *testing.T) {
 	registry := SchemaMigrationRegistry()
 	historical := make([]dbschema.Migration, 0, len(registry)-1)
 	for _, migration := range registry {
-		switch migration.Version {
-		case 7, 8:
-			continue
-		case 19:
-			migration.Version = 7
-		case 20:
-			migration.Version = 8
-		}
 		if migration.Version < 15 {
 			historical = append(historical, migration)
 		}
@@ -142,12 +134,13 @@ func TestGatewaySchemaHistoryRemainsForwardCompatible(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upgrade historical ledger: %v", err)
 	}
-	if len(result.Applied) != 12 {
-		t.Fatalf("applied migrations = %+v, want versions 15 through 26", result.Applied)
+	wantVersions := []int64{15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41}
+	if len(result.Applied) != len(wantVersions) {
+		t.Fatalf("applied migrations = %+v, want versions %v", result.Applied, wantVersions)
 	}
-	for i, migration := range result.Applied {
-		if migration.Version != int64(15+i) {
-			t.Fatalf("applied migrations = %+v, want versions 15 through 26", result.Applied)
+	for i, version := range wantVersions {
+		if result.Applied[i].Version != version {
+			t.Fatalf("applied migration %d = %d, want %d", i, result.Applied[i].Version, version)
 		}
 	}
 	var indexCount int

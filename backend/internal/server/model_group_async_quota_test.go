@@ -170,7 +170,7 @@ func TestModelGroupImageQuotaRestartRecovery(t *testing.T) {
 				}
 			}
 			for range 2 {
-				if _, err := store.FailUnfinishedImageJobs("image_worker_restarted", "restart"); err != nil {
+				if _, err := store.FailAbandonedImageJobs("image_worker_restarted", "restart"); err != nil {
 					t.Fatal(err)
 				}
 			}

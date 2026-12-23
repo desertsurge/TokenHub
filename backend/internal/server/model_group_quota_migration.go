@@ -9,7 +9,7 @@ import (
 
 func modelGroupQuotaAdmissionMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version: 25, Name: "persist-model-group-user-quota-admissions",
+		Version: 40, Name: "persist-model-group-user-quota-admissions",
 		Go: addModelGroupQuotaAdmissionSchema, ChecksumOverride: "tokenhub-schema-model-group-user-quota-admissions-v1",
 		StatementBudget: 4,
 	}

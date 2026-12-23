@@ -30,6 +30,9 @@ func quotaActualTokens(call CallContext, usage Usage) int64 {
 	if call.StreamOutputCommitted && providerTokens == 0 && actualTokens < call.ReservedTokens {
 		actualTokens = call.ReservedTokens
 	}
+	if retrievalTokenQuantityUnknown(usage) && actualTokens < call.ReservedTokens {
+		actualTokens = call.ReservedTokens
+	}
 	return actualTokens
 }
 
@@ -50,6 +53,15 @@ func modelGroupQuotaUsageIsUnknown(call CallContext, usage Usage, statusCode int
 		}
 	}
 	return false
+}
+
+// Transcription period quotas count available provider token evidence without
+// changing recorded totals or counting rate-limit estimates and reservations.
+func apiKeyPeriodUsage(call CallContext, usage Usage) Usage {
+	if audioTranscriptionEndpoint([]string{call.RouteProtocol}) {
+		usage.TotalTokens = meteredTokens(usage)
+	}
+	return usage
 }
 
 func imageJobAdmissionCall(job ImageJob) CallContext {

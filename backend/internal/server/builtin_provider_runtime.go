@@ -29,10 +29,11 @@ func newBuiltinProviderRuntime(deps builtinProviderRuntimeDependencies) builtinP
 		StreamIdleTimeout:       deps.StreamIdleTimeout,
 	}
 	if deps.Store != nil {
-		codexSubscription.RefreshCredentials = deps.Store.RefreshProviderResourceCredentials
+		codexSubscription.RefreshCredentials = providerCredentialLoaderForType(deps.Store, ProviderOpenAICodex)
 	}
-	return builtinProviderRuntime{
+	runtime := builtinProviderRuntime{
 		adapters: map[string]any{
+			providerTypeSafe:         TypeSafeAdapter{Client: deps.Client},
 			ProviderMock:             MockAdapter{},
 			ProviderOpenAI:           openai,
 			ProviderOpenAICompatible: openai,
@@ -55,7 +56,15 @@ func newBuiltinProviderRuntime(deps builtinProviderRuntimeDependencies) builtinP
 				StreamClient:      deps.StreamClient,
 				StreamIdleTimeout: deps.StreamIdleTimeout,
 			},
+			ProviderDify: DifyAdapter{
+				Client:            deps.Client,
+				StreamClient:      deps.StreamClient,
+				StreamIdleTimeout: deps.StreamIdleTimeout,
+			},
 			ProviderOpenAICodex: codexSubscription,
 		},
 	}
+	addBuiltinSubscriptionRuntime(runtime.adapters, deps)
+	addBuiltinSubscriptionWorkerRuntime(runtime.adapters, deps)
+	return runtime
 }

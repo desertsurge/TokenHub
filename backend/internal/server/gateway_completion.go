@@ -95,6 +95,7 @@ func (s *Server) emitGatewayCompletionTraceExports(completion GatewayCallComplet
 // convenient: Langfuse v4 creates a duplicate observation for a re-ingested span ID,
 // so "exactly once per call" is a correctness requirement and not a tidiness one.
 func (s *Server) finishCall(completion GatewayCallCompletion) {
+	completion = sanitizeCompletionAudioUsage(completion)
 	if completion.Kind == "" {
 		completion.Kind = CompletionKindRouted
 	}
@@ -125,13 +126,12 @@ func (s *Server) finishCall(completion GatewayCallCompletion) {
 	// re-marshal the whole body on its own; tracing doing the same again would double
 	// that cost and, worse, keep the raw graph alive for as long as an export queue
 	// held the completion.
-	requestBody, requestTruncated := auditPayloadBody(completion.RequestPayload)
-	responseBody, responseTruncated := auditPayloadBody(completion.ResponsePayload)
-	s.store.RecordRequestPayload(completion.Call.RequestID, requestBody, requestTruncated, responseBody, responseTruncated)
+	record, requestPreview, responsePreview := s.auditPayloadRecord(completion.RequestPayload, completion.ResponsePayload)
+	s.store.RecordRequestPayload(completion.Call.RequestID, record)
 	completion.RequestPayload, completion.ResponsePayload = nil, nil
 	if s.config.TracingCapturePayloads {
-		completion.RequestBody = requestBody
-		completion.ResponseBody = responseBody
+		completion.RequestBody = requestPreview
+		completion.ResponseBody = responsePreview
 	} else {
 		// Cleared rather than filtered later: content that must not leave the process
 		// should not sit in an export queue in the first place. Upstream error text is
@@ -170,6 +170,11 @@ func (s *Server) finishSuccessfulRoutedCall(r *http.Request, routed RoutedCall, 
 // response. The reported route is the last candidate attempted, so the failure is
 // attributed to something rather than to nothing.
 func (s *Server) finishFailedRoutedCall(r *http.Request, routed RoutedCall, attempts []RouteAttempt, usage Usage, err error, requestPayload any) {
+	// Failed attempts were classified with their lease context at execution time.
+	// Only classify failures before invocation or after a successful attempt here.
+	if len(attempts) == 0 || attempts[len(attempts)-1].Status < http.StatusBadRequest {
+		err = classifyCallerCancellation(r.Context(), r.Context(), err)
+	}
 	httpErr := AsHTTPError(err)
 	s.finishRoutedCall(r, GatewayCallCompletion{
 		Call:            routed.Call,
@@ -190,6 +195,7 @@ func (s *Server) finishFailedRoutedCall(r *http.Request, routed RoutedCall, atte
 // admittedAt is when the request was accepted for routing, so the span covers the
 // admission work that led to the refusal instead of collapsing to zero width.
 func (s *Server) finishRejectedCall(r *http.Request, admittedAt time.Time, project Project, key APIKey, model string, stream bool, err error, requestPayload any) string {
+	err = classifyCallerCancellation(r.Context(), r.Context(), err)
 	httpErr := AsHTTPError(err)
 	requestID := s.store.RecordRejectedRequest(project, key, model, stream, httpErr.Status, httpErr.Code, s.clientIP(r), r.UserAgent())
 	s.finishRoutedCall(r, GatewayCallCompletion{
@@ -245,5 +251,5 @@ func (s *Server) emitGatewayTrace(completion GatewayCallCompletion) {
 	if s.traceEmitter == nil {
 		return
 	}
-	s.traceEmitter.EmitGatewayCall(completion)
+	s.traceEmitter.EmitGatewayCall(sanitizeCompletionAudioUsage(completion))
 }

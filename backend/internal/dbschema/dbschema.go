@@ -127,6 +127,9 @@ type Migration struct {
 	// Statements are executed verbatim in order.
 	Statements []string
 	Go         GoMigration
+	// Precondition checks the objects a migration may modify before its
+	// frozen body runs, sharing the body's statement budget.
+	Precondition GoMigration
 	// NonTransactional opts out of per-migration transaction atomicity. A
 	// non-transactional migration must declare Postcondition; while it runs the
 	// ledger holds a dirty marker that refuses startup until the migration is
@@ -425,10 +428,12 @@ func (r *Runner) Status(ctx context.Context) (Status, error) {
 	if err != nil {
 		return Status{}, err
 	}
+	return r.statusFromApplied(applied), nil
+}
+
+func (r *Runner) statusFromApplied(applied []Applied) Status {
 	status := Status{Applied: applied}
-	appliedSet := make(map[int64]bool, len(applied))
 	for _, row := range applied {
-		appliedSet[row.Version] = true
 		if row.Version > status.CurrentVersion {
 			status.CurrentVersion = row.Version
 		}
@@ -444,7 +449,7 @@ func (r *Runner) Status(ctx context.Context) (Status, error) {
 	}
 	status.PendingExpand = r.pendingByPhase(applied, PhaseExpand)
 	status.PendingContract = r.pendingByPhase(applied, PhaseContract)
-	return status, nil
+	return status
 }
 
 // pendingByPhase returns the registry migrations of the given phase that are
@@ -500,7 +505,7 @@ func (r *Runner) verifyApplied(applied []Applied) error {
 			}
 			continue
 		}
-		if isHistoricalGatewayIntegrationChecksum(r.registry, row) {
+		if isHistoricalGatewayIntegrationChecksum(r.registry, r.dialect, row) {
 			continue
 		}
 		m, ok := registryByVer[row.Version]

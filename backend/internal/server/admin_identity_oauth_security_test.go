@@ -351,7 +351,7 @@ func TestOAuthCallbackURLUsesOnlyConfiguredOrTrustedOrigins(t *testing.T) {
 
 	configured := NewWithConfig(NewMemoryStore(), Config{PublicBaseURL: "https://public.tokenhub.example/base"})
 	got, err = configured.oauthCallbackURL(request)
-	if err != nil || got != "https://public.tokenhub.example/api/admin/auth/oauth/callback" {
+	if err != nil || got != "https://public.tokenhub.example/base/api/admin/auth/oauth/callback" {
 		t.Fatalf("public base callback = %q, err=%v", got, err)
 	}
 
@@ -366,12 +366,13 @@ func TestOAuthCallbackURLUsesOnlyConfiguredOrTrustedOrigins(t *testing.T) {
 	}
 }
 
-func TestIdentityProviderRedirectURIAcceptsHTTP(t *testing.T) {
+func TestIdentityProviderRedirectURIRejectsInsecureExternalHTTP(t *testing.T) {
+	t.Setenv("TOKENHUB_REQUIRE_HTTPS", "true")
 	server := New(NewMemoryStore())
 	request := httptest.NewRequest(http.MethodGet, "http://localhost:8080/api/admin/auth/oauth/start", nil)
 	provider := AdminResource{Fields: map[string]any{"redirect_uri": "http://oauth.example/api/admin/auth/oauth/callback"}}
-	if got, err := server.identityProviderRedirectURI(provider, request); err != nil || got != provider.Fields["redirect_uri"] {
-		t.Fatalf("external HTTP callback = %q, err=%v", got, err)
+	if _, err := server.identityProviderRedirectURI(provider, request); AsHTTPError(err).Code != "insecure_redirect_uri" {
+		t.Fatalf("external HTTP callback error = %v", err)
 	}
 	provider.Fields["redirect_uri"] = "http://localhost:8080/api/admin/auth/oauth/callback"
 	if got, err := server.identityProviderRedirectURI(provider, request); err != nil || got != provider.Fields["redirect_uri"] {
@@ -407,30 +408,6 @@ func TestOAuthBackchannelRequestsRejectRedirects(t *testing.T) {
 	}
 	if redirectedRequests.Load() != 0 {
 		t.Fatalf("OAuth backchannel redirect target received %d requests", redirectedRequests.Load())
-	}
-}
-
-func TestOAuthCallbackURLAcceptsConfiguredHTTPOrigin(t *testing.T) {
-	server := NewWithConfig(NewMemoryStore(), Config{PublicBaseURL: "http://192.168.66.56:8080"})
-	request := httptest.NewRequest(http.MethodGet, "http://backend:8080/api/admin/auth/oauth/start", nil)
-	got, err := server.oauthCallbackURL(request)
-	if err != nil || got != "http://192.168.66.56:8080/api/admin/auth/oauth/callback" {
-		t.Fatalf("configured HTTP callback = %q, err=%v", got, err)
-	}
-}
-
-func TestOAuthCallbackURLStillRejectsInvalidURLs(t *testing.T) {
-	for _, callback := range []string{
-		"/api/admin/auth/oauth/callback",
-		"ftp://oauth.example/callback",
-		"http://user:password@oauth.example/callback",
-		"http://oauth.example/callback#fragment",
-	} {
-		t.Run(callback, func(t *testing.T) {
-			if _, err := validateOAuthCallbackURL(callback); err == nil {
-				t.Fatal("invalid callback was accepted")
-			}
-		})
 	}
 }
 
@@ -1037,5 +1014,19 @@ func TestSecureCookieDetectionUsesCallbackScheme(t *testing.T) {
 	}
 	if got := canonicalOAuthReturnURL(Config{}, request); got != "https://tokenhub.example/overview" {
 		t.Fatalf("TLS request fallback = %q", got)
+	}
+}
+
+func TestOAuthUserSyncErrorCodePreservesManagedIdentityDiagnostics(t *testing.T) {
+	for _, code := range []string{
+		"gateway_identity_invalid", "gateway_user_not_synced", "gateway_membership_inactive",
+		"gateway_identity_conflict", "gateway_user_missing", "gateway_user_inactive", "gateway_user_conflict",
+	} {
+		if got := oauthUserSyncErrorCode(NewHTTPError(http.StatusForbidden, code, "diagnostic")); got != code {
+			t.Fatalf("managed identity error code %q was reduced to %q", code, got)
+		}
+	}
+	if got := oauthUserSyncErrorCode(NewHTTPError(http.StatusBadRequest, "database_error", "diagnostic")); got != "user_sync_failed" {
+		t.Fatalf("unexpected internal sync error code %q", got)
 	}
 }

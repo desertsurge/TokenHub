@@ -59,7 +59,7 @@ func TestAsyncQuotaScopeBatchAmbiguityPreservesRedisReservations(t *testing.T) {
 			for attempt := 0; attempt < 2; attempt++ {
 				var err error
 				if kind == "image" {
-					_, err = store.FailUnfinishedImageJobs("restarted", "restart")
+					_, err = store.FailAbandonedImageJobs("restarted", "restart")
 				} else {
 					_, _, _, err = store.RecoverResponseJobs(time.Minute)
 				}

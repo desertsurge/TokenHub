@@ -1,7 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
 import { emptyData } from "../domain/catalog";
-import { providerChannelAccountDetail, providerMonitorSamples, providerQuotaReadAction } from "./crud-projects";
+import { providerConfig } from "../resources/provider-model-config";
+import { CrudView, ProviderAccountQuota, providerChannelAccountDetail, providerMonitorSamples, providerQuotaReadAction } from "./crud-projects";
 import { providerAccountQuotaIsLimited, providerAccountQuotaPrimaryWindow, providerAccountQuotaRemainingPercent, providerAccountQuotaStatusLabel, providerAccountQuotaUsedPercent } from "./provider-account-ui";
+
+it("waits for Provider catalog data before enabling creation", async () => {
+  const onCreate = vi.fn();
+  const props = {
+    config: providerConfig(), data: emptyData(), items: [], totalItems: 0, query: "", categoryFilter: "all",
+    pagination: { page: 1, pageSize: 20, pageCount: 1, startIndex: 0, endIndex: 0, setPage: vi.fn(), setPageSize: vi.fn() },
+    onCreate, onCategoryFilter: vi.fn(), onQuery: vi.fn(), onEdit: vi.fn(), onDelete: vi.fn(), onAction: vi.fn(), onToolbarAction: vi.fn(),
+  };
+  const view = render(<CrudView {...props} loading />);
+  const user = userEvent.setup();
+  const button = screen.getByRole("button", { name: "添加供应商" });
+  expect(button).toBeDisabled();
+  await user.click(button);
+  expect(onCreate).not.toHaveBeenCalled();
+  view.rerender(<CrudView {...props} loading={false} />);
+  await user.click(screen.getByRole("button", { name: "添加供应商" }));
+  expect(onCreate).toHaveBeenCalledOnce();
+});
 
 describe("providerQuotaReadAction", () => {
   it("matches quota plugin actions by Provider and resource type metadata", () => {
@@ -27,6 +48,28 @@ describe("providerQuotaReadAction", () => {
 });
 
 describe("provider account quota display helpers", () => {
+  it("distinguishes unknown allowance from zero remaining and checks all windows", () => {
+    expect(providerAccountQuotaRemainingPercent()).toBeUndefined();
+    expect(providerAccountQuotaRemainingPercent({ metrics: [{ label: "Balance", value: "100" }] })).toBeUndefined();
+    expect(providerAccountQuotaRemainingPercent({ primary_window: { reset_at: 1999999999 } })).toBeUndefined();
+    expect(providerAccountQuotaRemainingPercent({ remaining_percent: 0 })).toBe(0);
+    expect(providerAccountQuotaRemainingPercent({ primary_window: { used_percent: 0 } })).toBe(100);
+    expect(providerAccountQuotaRemainingPercent({ primary_window: { used_percent: 20 }, secondary_window: { used_percent: 80 } })).toBe(20);
+  });
+
+  it.each([undefined, 0])("preserves remaining allowance %s in the summary and account popover", async (remaining) => {
+    const quota = { plan_type: "Synthetic Pro", ...(remaining === undefined ? { metrics: [{ label: "Balance", value: "100" }] } : { remaining_percent: remaining }) };
+    const view = render(<ProviderAccountQuota
+      quota={{ supported: true, remaining_percent: remaining, successful_accounts: 1, failed_accounts: 0, limit_reached: remaining === 0, accounts: [{ resource_id: "account", resource_name: "Synthetic account", quota }] }}
+      refreshing={{}} resources={[]} onRefresh={vi.fn()}
+    />);
+    const label = remaining === undefined ? "-" : "0%";
+    expect(view.container.querySelector(".provider-account-quota strong")).toHaveTextContent(label);
+    await userEvent.setup().tab();
+    expect(screen.getByRole("tooltip")).toHaveTextContent(`Synthetic Pro · ${label} ·`);
+    expect(view.container).not.toHaveTextContent("100%");
+  });
+
   it("accepts generic plugin quota fields without OpenAI rate-limit windows", () => {
     const quota = {
       plan_type: "enterprise",

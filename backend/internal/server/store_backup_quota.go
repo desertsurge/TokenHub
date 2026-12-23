@@ -270,7 +270,7 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(hash.Sum(nil)), nil
 }
 
-func (s *GormStore) AccessibleModels(key APIKey) []Model {
+func (s *GormStore) AccessibleModelMembership(key APIKey) []Model {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -356,24 +356,20 @@ func (s *GormStore) accessibleModelsInScope(db *gorm.DB, project Project, privat
 		Find(&models).Error; err != nil {
 		return nil
 	}
-	allowedGroupModelIDs, err := gatewayModelGroupAllowedModelIDs(db, privateKey)
+	allowed, err := gatewayModelGroupAllowedModelIDs(db, privateKey)
 	if err != nil {
 		return nil
 	}
+	if allowed == nil {
+		return models
+	}
 	items := make([]Model, 0, len(models))
 	for _, model := range models {
-		if allowedGroupModelIDs != nil {
-			if _, allowed := allowedGroupModelIDs[model.ID]; !allowed {
-				continue
-			}
+		if _, ok := allowed[model.ID]; ok {
+			items = append(items, model)
 		}
-		items = append(items, model)
 	}
 	return items
-}
-
-func (s *GormStore) quotaBucketForUpdate(tx *gorm.DB, keyID, scope, bucket string, attributedUserIDs ...string) (QuotaBucket, error) {
-	return s.quotaBucketForUpdateWithTenant(tx, keyID, scope, bucket, "", attributedUserIDs...)
 }
 
 func (s *GormStore) quotaBucketForUpdateWithTenant(tx *gorm.DB, keyID, scope, bucket, tenantExternalID string, attributedUserIDs ...string) (QuotaBucket, error) {
@@ -451,6 +447,7 @@ func priceUsage(model Model, usage Usage) Usage {
 }
 
 func priceUsageAt(model Model, usage Usage, requestStartedAt time.Time) Usage {
+	cacheEvidence, hasCacheEvidence := independentCacheEvidence(usage)
 	if usage.MeteringRaw == nil && !usage.MeteringInvalid {
 		units, err := meteringUnits(usage)
 		usage.MeteringInvalid = err != nil
@@ -470,6 +467,35 @@ func priceUsageAt(model Model, usage Usage, requestStartedAt time.Time) Usage {
 		usage.TotalTokens = saturatingAddNonNegative(usage.PromptTokens, usage.CompletionTokens)
 	}
 	usage = clampBillableInputTokens(usage)
+	if priced, handled := priceAudioUsage(model, usage); handled {
+		return restoreIndependentCacheEvidence(priced, cacheEvidence, hasCacheEvidence)
+	}
+	if model.pricingReference != nil || model.Modality == "embedding" || model.Modality == "rerank" {
+		// Linked pricing and retrieval use the host's captured tenant rates.
+		// Adapter fees cannot override either paid or explicitly free policies.
+		usage.CostUSD, usage.InputCostUSD, usage.OutputCostUSD = 0, 0, 0
+		usage.CacheReadCostUSD, usage.CacheWriteCostUSD = 0, 0
+	}
+	if evidence := retrievalPricingEvidence(model.Modality, usage); evidence != nil && (evidence.Quantity == nil || evidence.Source == "invalid" || (evidence.Unit == "token" && usage.MeteringInvalid)) {
+		usage.CostUSD = 0
+		usage.InputCostUSD = 0
+		usage.OutputCostUSD = 0
+		usage.CacheReadCostUSD = 0
+		usage.CacheWriteCostUSD = 0
+		return restoreIndependentCacheEvidence(usage, cacheEvidence, hasCacheEvidence)
+	}
+	if model.Modality == "embedding" && model.EmbeddingPriceUSDPer1M == 0 && model.Metadata["retrieval_pricing_confirmed"] == "true" {
+		// Explicitly free tenant embeddings never inherit a legacy chat rate or
+		// an adapter-supplied tenant charge. Procurement evidence stays intact.
+		usage.CostUSD, usage.InputCostUSD, usage.OutputCostUSD = 0, 0, 0
+		usage.CacheReadCostUSD, usage.CacheWriteCostUSD = 0, 0
+		return restoreIndependentCacheEvidence(usage, cacheEvidence, hasCacheEvidence)
+	}
+	if cost, known := nativeRetrievalCost(model, usage); known {
+		usage.InputCostUSD = cost
+		usage.CostUSD = cost
+		return restoreIndependentCacheEvidence(usage, cacheEvidence, hasCacheEvidence)
+	}
 	if usage.CostUSD == 0 {
 		model = modelPriceAt(model, requestStartedAt)
 		if model.Modality == "embedding" && model.EmbeddingPriceUSDPer1M > 0 {
@@ -489,7 +515,7 @@ func priceUsageAt(model Model, usage Usage, requestStartedAt time.Time) Usage {
 			usage.CostUSD = usage.InputCostUSD + usage.CacheReadCostUSD + usage.CacheWriteCostUSD + usage.OutputCostUSD
 		}
 	}
-	return usage
+	return restoreIndependentCacheEvidence(usage, cacheEvidence, hasCacheEvidence)
 }
 
 const (
@@ -666,10 +692,8 @@ func quotaPolicyLimits(tx *gorm.DB, project Project, key APIKey) (QuotaLimits, M
 		}
 		candidate := quotaLimitsFromFields(resource.Fields)
 		if scope == "user" {
-			if scopeID == attributedUserID {
-				userPolicy.UserID = attributedUserID
-				userPolicy.Limits = mergeQuotaLimits(userPolicy.Limits, candidate)
-			}
+			userPolicy.UserID = attributedUserID
+			userPolicy.Limits = mergeQuotaLimits(userPolicy.Limits, candidate)
 			// User-scoped limits are enforced against the aggregate user buckets
 			// below. They must not also become per-key limits.
 			continue
@@ -842,24 +866,6 @@ func normalizedQuotaPolicyScope(scope string) string {
 		return "user"
 	default:
 		return "global"
-	}
-}
-
-func quotaPolicyApplies(scope string, scopeID string, project Project, key APIKey, attributedUserID string) bool {
-	if scope == "" || scope == "global" || scope == "organization" {
-		return scopeID == "" || scopeID == "default" || scopeID == "global"
-	}
-	switch scope {
-	case "project":
-		return scopeID == "" || scopeID == project.ID
-	case "api_key", "key":
-		return scopeID == "" || scopeID == key.ID
-	case "team":
-		return scopeID == "" || scopeID == project.TeamID
-	case "user":
-		return scopeID != "" && scopeID == strings.TrimSpace(attributedUserID)
-	default:
-		return false
 	}
 }
 

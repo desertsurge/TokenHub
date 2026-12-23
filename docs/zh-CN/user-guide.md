@@ -20,7 +20,7 @@ Language: [English](../user-guide.md) | 简体中文 | [日本語](../ja/user-gu
 1. 打开 **Key 管理**，创建或复制 API Key。新 Key 只展示一次。
 2. TokenHub 会自动把个人 Key 归入已分配项目；尚未分配项目时归入平台默认项目。
 3. 调用 `GET /v1/models` 查看这个 Key 可用的模型列表。
-4. 选择一个模型 ID，调用 `POST /v1/chat/completions`、`POST /v1/messages`、`POST /v1/responses` 或 `POST /v1/embeddings`。
+4. 选择一个模型 ID，调用 `POST /v1/chat/completions`、`POST /v1/messages`、`POST /v1/responses`、`POST /v1/embeddings`、`POST /v1/rerank`。
 5. 在 **用量统计** 和 **请求日志** 中查看请求、Token、成本和错误。
 
 每个登录用户都可以在 **用量统计** 中查看 **当前用户配额**。该视图按当前会话绑定用户展示用户聚合的 RPM、TPM、并发上限，以及当前 UTC 分钟、日、月的请求、Token 和成本消耗，不接受可选择的用户 ID。单个 Key 的有效配额仍可在 **Key 管理** 中查看。
@@ -39,7 +39,7 @@ Language: [English](../user-guide.md) | 简体中文 | [日本語](../ja/user-gu
 
 在 **Key 管理** 中点击某个 Key 的「用量」，即可打开独立用量页。页面展示请求数、成功率、延迟、详细 Token 分类、对外预估成本、模型与错误分布，以及可分页的请求明细。可以选择最近 7 天、30 天、90 天，或者最长 366 天的自定义 UTC 日期范围。
 
-额度区域会把当前 UTC 日/月计数与有效上限进行比较；有效上限由 Key、项目、团队和全局额度策略合并后得出。统计严格属于当前保存的 Key ID，轮换前后的 Key 只展示关联关系，不会合并用量。启用审计快照时，请求内容仍遵循现有的脱敏和截断规则，接口永远不会返回完整 API Key。
+额度区域会按管理员配置的配额时区（`quota_timezone`，默认 UTC）统计当前日/月计数，并与有效上限比较；有效上限由 Key、项目、团队和全局额度策略合并后得出。每日配额在该时区的零点重置，每月配额在该时区每月第一天的零点重置。用量日期筛选仍使用 UTC。统计严格属于当前保存的 Key ID，轮换前后的 Key 只展示关联关系，不会合并用量。启用审计快照时，请求内容仍遵循现有的脱敏和截断规则，接口永远不会返回完整 API Key。
 
 ## 在演练场测试模型
 
@@ -195,7 +195,7 @@ curl --request POST \
   }'
 ```
 
-原生 Anthropic 路由保留 Anthropic 内容块与 beta Header。OpenAI 兼容路由转换文本、图片、客户端工具、工具结果、并行工具调用和流式事件。Anthropic 服务端工具无法转换到 OpenAI 兼容 Provider 时，接口返回 `400 unsupported_tool`。
+原生 Anthropic 路由保留 Anthropic 内容块与 beta Header。OpenAI 兼容路由转换文本、图片、客户端工具、工具结果、并行工具调用和流式事件。OpenAI 线格式无法表达的内容块或工具结果（例如 Claude Code 读取 PDF 后返回的 `document` 块）会降级为带方括号的文本标记，而不是让请求失败——被拒绝的块会留在历史中，导致之后每一轮都失败。Anthropic 服务端工具无法转换到 OpenAI 兼容 Provider 时，接口返回 `400 unsupported_tool`。
 
 OpenAI 兼容路由可通过 Provider 和 Provider Resource 的 `options` 适配 Claude 推理参数。`reasoning_effort_map` 是类似 `{"minimal":"low","xhigh":"max"}` 的 JSON 对象；`reasoning_effort_values` 是逗号分隔的允许值；`reasoning_effort_unsupported` 可设为 `omit`（默认）、`reject`，或显式启用的 `passthrough`；`reasoning_budget_map` 按最大 Token 数及可选的 `*` 兜底值映射推理等级，例如 `{"2048":"low","8192":"medium","*":"max"}`。Provider Resource 配置覆盖 Provider 配置。TokenHub 将 `thinking.type=disabled` 转为 `none`；`adaptive` 在没有显式 effort 时使用上游默认值；`enabled` 根据 `budget_tokens` 映射。显式 `output_config.effort` 的优先级高于顶层 `effort` 和预算推导值。仅当上游支持在后续 assistant 消息中接收自身的 `reasoning_content` 时，才设置 `preserve_reasoning_content=true`。OpenAI 兼容上游返回的 `reasoning_content` 会按合法顺序转换为 Claude 的 `thinking` / `thinking_delta` 块，并附带 TokenHub 回放签名。
 
@@ -203,7 +203,7 @@ OpenAI 兼容路由可通过 Provider 和 Provider Resource 的 `options` 适配
 
 在 Codex 路由的 Messages 请求中，由于订阅上游不支持对应请求字段，`max_tokens`、`temperature`、`top_p`、`stop_sequences` 和 Anthropic 结构化输出格式无法被强制执行。
 
-启用 `mid-conversation-system-2026-04-07` 的 Claude Code 请求可以在 `messages` 中包含 `system` 条目。TokenHub 会在原生 Anthropic 路由中保留这些条目，并在 OpenAI 兼容路由中将其转换为保持原顺序的系统消息。未启用该 beta 时，`messages` 仍只接受 `user` 和 `assistant` role。
+Claude Code 请求无需旧的 `mid-conversation-system-2026-04-07` beta header，即可在 `messages` 中包含 `system` 条目，这与 [Anthropic 当前的 Messages API](https://platform.claude.com/docs/en/build-with-claude/mid-conversation-system-messages) 一致。TokenHub 在原生 Anthropic 路由中保留条目的位置和内容；支持的模型、消息位置和仍处于 beta 阶段的功能仍由上游校验。OpenAI 兼容路由继续将纯文本条目转换为保持原顺序的系统消息，不会将其移至开头或合并到顶层系统提示中。拒绝对话中途系统消息的上游仍不支持此类请求，请改用兼容的原生 Anthropic 路由。
 
 本地 Claude Code 使用 TokenHub Host URL，不添加 `/v1` 后缀：
 
@@ -246,7 +246,7 @@ Gemini CLI 可以直接连接 TokenHub 的 Gemini 原生 `v1beta` 接口，并�
 
 `POST /v1/images/generations` 接受 OpenAI 兼容的 `model`、`prompt`、`quality`、`size`、`n` 和 `response_format` 字段。请使用对外虚拟模型 `model: "codex-gpt-image-2"` 与 `n: 1`。`gpt-image-2` 通常仍是独立的标准 API 模型；作为一个窄兼容例外，TokenHub 会把带 Codex `originator` 或 `x-codex-image-turn-id` 请求头的生图请求映射为 `codex-gpt-image-2` 并返回 `b64_json`，API Key 必须允许 `codex-gpt-image-2`。添加 `Prefer: respond-async` 可先获得图片任务，再轮询 `GET /v1/image-jobs/{id}`。
 
-`POST /v1/images/edits` 通过 multipart 的 `image` 或 `image[]` 接收参考图。`gpt-image-2` 可把单个 `mask` 转发给 OpenAI API；Codex 订阅账号暂不支持遮罩编辑。TokenHub 不安装或启动 Codex CLI，而是直接请求 Codex 订阅 Images 接口；提示词在数据库中加密保存，输入图与输出图保留在服务器上，下载 URL 签名有效期为 24 小时。URL 过期后文件仍会保留，再次查询任务即可获得新 URL。被选中的 Codex 账号必须具备生图权限。
+`POST /v1/images/edits` 默认通过 multipart 的 `image` 或 `image[]` 接收最多 16 张参考图。作为原生客户端的窄兼容例外，带有已配置图片别名 Header 或 originator 前缀的请求可以使用 `application/json`，并在 `images[].image_url` 中传入 Base64 Data URL。对于带 Codex 标记的 JSON 编辑，TokenHub 会把 `gpt-image-2` 映射为 `codex-gpt-image-2`，并固定返回 `b64_json`；每张图解码后最多 50 MB，整个请求最多 128 MB。普通 JSON 客户端仍会收到 `415 invalid_content_type`。`gpt-image-2` 可把 multipart 中的单个 `mask` 转发给 OpenAI API；Codex 订阅账号暂不支持遮罩编辑。TokenHub 不安装或启动 Codex CLI，而是直接请求 Codex 订阅 Images 接口；提示词在数据库中加密保存，输入图与输出图保留在服务器上，下载 URL 签名有效期为 24 小时。URL 过期后文件仍会保留，再次查询任务即可获得新 URL。被选中的 Codex 账号必须具备生图权限。
 
 生图任务默认最多执行 5 分钟，可通过 `TOKENHUB_IMAGE_JOB_TIMEOUT_SECONDS` 调整。
 

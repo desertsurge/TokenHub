@@ -9,6 +9,7 @@ import (
 	"tokenhub/backend/internal/billing"
 	billingpersistence "tokenhub/backend/internal/billing/persistence"
 	"tokenhub/backend/internal/guardrails"
+	reconciliationpersistence "tokenhub/backend/internal/reconciliation/persistence"
 
 	"gorm.io/gorm"
 )
@@ -116,7 +117,6 @@ type ProviderObservation struct {
 }
 
 type Store interface {
-	ReconciliationStore
 	ApplyGatewayIntegrationEvent(event GatewayIntegrationEvent) (GatewayIntegrationApplyResult, error)
 	IsGatewayManagedAdminUser(userID string) bool
 	IsGatewayAssociatedAdminUser(userID string) bool
@@ -172,6 +172,7 @@ type Store interface {
 	AuthenticateAsyncJobAPIKey(rawSecret, clientIP string) (APIKey, error)
 	ResponseJobModelAccessible(job ResponseJob, clientIP string) bool
 	AddProvider(provider Provider) Provider
+	CreateProvider(provider Provider) (Provider, error)
 	GetProvider(id string) (Provider, bool)
 	ListProviders() []Provider
 	AddProviderModel(model ProviderModel) ProviderModel
@@ -187,14 +188,16 @@ type Store interface {
 	ListProviderResources() []ProviderResource
 	GetProviderResource(id string) (ProviderResource, bool)
 	UpdateProviderResource(id string, patch ProviderResource) (ProviderResource, error)
+	ApplyProviderResourceCredentialRefresh(ctx context.Context, expected ProviderResource, credentials *ProviderResourceCredentials, reauthorizationRequired bool) (ProviderResource, error)
 	UpdateProviderResourceOptions(id string, options map[string]string) (ProviderResource, error)
+	UpdateProviderResourceOptionsIfCurrent(ctx context.Context, id string, options map[string]string, expected ProviderResource) (ProviderResource, error)
 	IsProviderAccountResourceType(providerType string, resourceType string) bool
 	DeleteProviderResource(id string) error
 	SetProviderResourceHealth(resourceID string, healthy bool) (ProviderResource, error)
 	BulkOperateProviderResources(action string, ids []string) (ProviderResourceBulkResult, error)
 	ImportProviderResources(resources []ProviderResource) (ProviderResourceImportResult, error)
 	AddModel(model Model) Model
-	CreateModelWithRoutes(model Model, routes []ModelRoute) (Model, error)
+	CreateModelWithRoutes(model Model, routes []ModelRoute, options ...ModelCreateOptions) (Model, error)
 	ListModels() []Model
 	UpdateModel(name string, patch Model) (Model, error)
 	DeleteModel(name string) error
@@ -213,14 +216,24 @@ type Store interface {
 	RecordPlaygroundRequest(call CallContext, route RouteSelection, statusCode int, errorCode string, clientIP string, userAgent string)
 	RecordRouteAttempts(requestID string, attempts []RouteAttempt)
 	RecordRejectedRequest(project Project, key APIKey, modelName string, stream bool, statusCode int, errorCode string, clientIP string, userAgent string) string
-	RecordRequestPayload(requestID string, requestBody string, requestTruncated bool, responseBody string, responseTruncated bool)
+	RecordRequestPayload(requestID string, record RequestPayloadRecord)
 	CreateImageJob(job ImageJob, prompt string) (ImageJob, error)
 	UpdateImageJobRequest(job ImageJob, prompt string) error
 	ClaimImageJob(id string) (ImageJob, bool, error)
 	GetImageJob(id string) (ImageJob, bool)
 	ListImageJobs(limit int) []ImageJob
 	ListImageJobsForAudit(query ImageJobAuditQuery) []ImageJob
-	FailUnfinishedImageJobs(code string, message string) ([]ImageJob, error)
+	// FailUnfinishedImageJobs fails only the unfinished jobs owned by the
+	// named worker instance; a draining instance must not fail a live
+	// peer's work.
+	FailUnfinishedImageJobs(workerInstance string, code string, message string) ([]ImageJob, error)
+	// FailAbandonedImageJobs fails unfinished jobs whose owner no longer
+	// publishes a live heartbeat, so a peer's startup or the periodic sweep
+	// cleans up after a dead instance without touching live ones.
+	FailAbandonedImageJobs(code string, message string) ([]ImageJob, error)
+	// InstanceID returns the heartbeat identity stamped on jobs this
+	// instance owns.
+	InstanceID() string
 	UpdateImageJob(job ImageJob, revisedPrompt string) error
 	CompleteImageJob(call CallContext, job ImageJob, revisedPrompt string, asset ImageAsset, route RouteSelection, usage Usage, clientIP string, userAgent string) error
 	CreateResponseJob(job ResponseJob, requestJSON []byte) (ResponseJob, error)
@@ -244,6 +257,9 @@ type Store interface {
 	GetImageAsset(id string) (ImageAsset, bool)
 	ListUsageRecords() []UsageRecord
 	QueryUsageSummary(ctx context.Context, query UsageSummaryQuery) (UsageSummary, error)
+	StreamUsageGroups(ctx context.Context, scope UsageSummaryScope, dimensions []string, visit func(string, UsageGroup)) error
+	QueryUsageTimeseries(ctx context.Context, scope UsageSummaryScope) ([]UsageDay, error)
+	StreamUsageReportRecords(ctx context.Context, query UsageSummaryQuery, usage func(UsageRecord), request func(UsageReportRequest)) error
 	QueryAPIKeyUsage(ctx context.Context, query APIKeyUsageQuery) (APIKeyUsage, error)
 	CreateAnalyticsCredential(credential AnalyticsCredential, rawSecret string) (AnalyticsCredential, string, error)
 	ListAnalyticsCredentials() []AnalyticsCredential
@@ -254,11 +270,19 @@ type Store interface {
 	ListRequestLogs() []RequestLog
 	QueryRequestLogs(query RequestLogQuery) (RequestLogPage, error)
 	ListProviderObservations(since time.Time) []ProviderObservation
+	ProviderMonitoringObservations(context.Context, time.Time, []string) (map[string]ProviderObservationSummary, error)
 	RecordProviderObservation(observation ProviderObservation)
 	GetProviderResourceObservation(resourceID string) (ProviderResourceObservation, bool)
 	SaveProviderResourceQuota(resourceID string, adapterType string, snapshot string, fetchedAt time.Time) error
+	SaveProviderResourceQuotaIfCurrent(ctx context.Context, resourceID string, adapterType string, snapshot string, fetchedAt time.Time, expected ProviderResource) error
 	GetRequestDetail(requestID string) (map[string]any, error)
 	ListAlerts() []AlertEvent
+	QueryAlertPage(context.Context, AlertPageQuery) (AlertPage, error)
+	ListRecentAlerts(context.Context) ([]AlertEvent, error)
+	QueryOverviewSummary(context.Context, UsageSummaryQuery) (UsageSummary, OverviewProgress, error)
+	QueryOverviewModelCounts(context.Context, bool) (OverviewModelCounts, error)
+	SearchAdminModels(context.Context, bool, string) ([]Model, error)
+	QueryProjectQuotaEvents(context.Context, []string, UsageSummaryScope, bool) (map[string]ProjectQuotaEvents, error)
 	GetAlert(id string) (AlertEvent, error)
 	ListAlertDeliveries() []AlertDelivery
 	RecordAlertDelivery(delivery AlertDelivery) AlertDelivery
@@ -326,8 +350,10 @@ var _ Store = (*GormStore)(nil)
 type GormStore struct {
 	db                  *gorm.DB
 	analyticsDB         *gorm.DB
+	readDB              *gorm.DB
 	mu                  *sync.Mutex
 	leaseHeartbeats     *sync.Map
+	nativeRefreshes     *nativeCredentialRefreshLifecycle
 	lastUsed            *lastUsedThrottle
 	modelLabels         *modelLabelCache
 	secretKey           string
@@ -359,6 +385,7 @@ type GormStore struct {
 	billingRedis                 *redisBillingCoordinator
 	billingRepository            billing.Repository
 	billingPersistence           *billingpersistence.Store
+	reconciliationPersistence    *reconciliationpersistence.Store
 }
 
 // BillingRepositoryForComposition is deliberately outside Store. Only the
@@ -368,7 +395,7 @@ func (s *GormStore) BillingRepositoryForComposition() billing.Repository {
 	return s.billingRepository
 }
 
-func (s *GormStore) BillingReaderForComposition() ReconciliationBillingReader {
+func (s *GormStore) BillingReaderForComposition() reconciliationpersistence.BillingSource {
 	return s.billingPersistence
 }
 

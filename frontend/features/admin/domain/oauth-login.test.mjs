@@ -14,9 +14,20 @@ const {
   readPendingOAuthLoginState,
   resolvePendingOAuthLoginResult,
   savePendingOAuthLoginState,
+  safeOAuthLoginErrorCode,
 } = await importTypeScript(new URL("./oauth-login.ts", import.meta.url));
+const { parseProviderAccountOAuthResult } = await importTypeScript(new URL("../core/session.tsx", import.meta.url));
 
 const codeVerifier = "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk";
+
+test("displays only known OAuth failure stages without reflecting arbitrary callback content", () => {
+  for (const code of ["provider_error", "missing_code", "identity_provider_not_found", "token_exchange_failed", "userinfo_failed", "user_sync_failed", "session_failed"]) {
+    assert.equal(safeOAuthLoginErrorCode(code), code);
+  }
+  for (const error of ["", "unexpected-secret", "<script>alert(1)</script>", "provider_error&token=secret"]) {
+    assert.equal(safeOAuthLoginErrorCode(error), "unknown_error");
+  }
+});
 
 function memoryStorage(initial = {}) {
   const values = new Map(Object.entries(initial));
@@ -116,12 +127,25 @@ test("still requires cryptographic randomness and a valid verifier", async () =>
   await assert.rejects(oauthCodeChallenge("invalid", {}), /Invalid OAuth code verifier/);
 });
 
+test("does not treat administrator OAuth errors as provider account callbacks", () => {
+  assert.equal(parseProviderAccountOAuthResult("#oauth_error=gateway_user_not_synced"), null);
+  assert.equal(parseProviderAccountOAuthResult("#provider_account_oauth=1&oauth_error=provider_denied").error, "provider_denied");
+  assert.equal(parseProviderAccountOAuthResult("#provider_account_oauth_error=provider_denied").error, "provider_denied");
+});
+
 test("explains when secure browser crypto is unavailable", () => {
   assert.equal(
     oauthLoginStartErrorMessage(new Error("Web Crypto is unavailable")),
     "安全登录需要 HTTPS；请联系管理员为控制台配置 HTTPS 后重试。",
   );
   assert.equal(oauthLoginStartErrorMessage(new Error("digest failed")), "OAuth 登录失败");
+});
+
+test("builds a relative OAuth start URL for a relative API base", () => {
+  assert.equal(
+    buildOAuthLoginStartURL("/gateway/tokenhub-api", "idp-example", "https://console.example.test/overview"),
+    "/gateway/tokenhub-api/api/admin/auth/oauth/start?id=idp-example&return_url=https%3A%2F%2Fconsole.example.test%2Foverview",
+  );
 });
 
 test("stores only a valid PKCE-bound pending login", () => {

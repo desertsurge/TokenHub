@@ -593,6 +593,10 @@ func (s *GormStore) rollbackResponseJobAdmission(tx *gorm.DB, job ResponseJob) e
 	if err := s.ensureAsyncJobUserQuotaScope(tx, &job); err != nil {
 		return err
 	}
+	periods, err := admittedQuotaPeriods(tx, job.RequestID, *job.AdmittedAt)
+	if err != nil {
+		return err
+	}
 	if err := s.lockScopeForUpdate(tx, "api_key", job.APIKeyID); err != nil {
 		return err
 	}
@@ -649,8 +653,8 @@ func (s *GormStore) rollbackResponseJobAdmission(tx *gorm.DB, job ResponseJob) e
 		scope  string
 		bucket string
 	}{
-		{scope: "day", bucket: dayBucket(*job.AdmittedAt)},
-		{scope: "month", bucket: monthBucket(*job.AdmittedAt)},
+		{scope: "day", bucket: periods.Day},
+		{scope: "month", bucket: periods.Month},
 	} {
 		bucket, err := s.quotaBucketForUpdateWithTenant(tx, job.APIKeyID, period.scope, period.bucket, job.TenantExternalID)
 		if err != nil {
@@ -859,6 +863,11 @@ func (s *GormStore) FinalizeResponseJob(call CallContext, id string, owner strin
 					return err
 				}
 			}
+			if status == responseJobStatusSucceeded && call.responsesImageStoreBinding != nil {
+				if err := saveResponsesImageStoreBinding(tx, *call.responsesImageStoreBinding); err != nil {
+					return err
+				}
+			}
 			job.Status = status
 			if call.RequestID != "" {
 				job.RequestID = call.RequestID
@@ -991,12 +1000,16 @@ func (s *GormStore) refundUndispatchedResponseJobReservation(tx *gorm.DB, job Re
 			}
 		}
 		if job.AdmittedAt != nil {
+			periods, err := admittedQuotaPeriods(tx, job.RequestID, *job.AdmittedAt)
+			if err != nil {
+				return err
+			}
 			for _, period := range []struct {
 				scope  string
 				bucket string
 			}{
-				{scope: "day", bucket: dayBucket(*job.AdmittedAt)},
-				{scope: "month", bucket: monthBucket(*job.AdmittedAt)},
+				{scope: "day", bucket: periods.Day},
+				{scope: "month", bucket: periods.Month},
 			} {
 				counter, err := s.quotaBucketForUpdateWithTenant(tx, userQuotaID, period.scope, period.bucket, userTenantExternalID, job.AttributedUserID)
 				if err != nil {

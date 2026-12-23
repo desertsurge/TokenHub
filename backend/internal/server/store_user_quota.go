@@ -39,10 +39,14 @@ func (s *GormStore) GetQuotaPolicyUsage(scope string, scopeID string, tenantExte
 	default:
 		return QuotaPolicyUsage{}, false, nil
 	}
-	if scopeID == "" {
+	if scopeID == "" || scope == "user" && scopeID == allUsersQuotaScopeID {
 		return QuotaPolicyUsage{}, false, nil
 	}
 	now, err := s.databaseNow(s.db)
+	if err != nil {
+		return QuotaPolicyUsage{}, false, err
+	}
+	periods, err := currentQuotaPeriods(s.db, now)
 	if err != nil {
 		return QuotaPolicyUsage{}, false, err
 	}
@@ -57,8 +61,8 @@ func (s *GormStore) GetQuotaPolicyUsage(scope string, scopeID string, tenantExte
 		counter *QuotaCounter
 	}{
 		{scope: "minute", bucket: minuteBucket(now), counter: &usage.Minute},
-		{scope: "day", bucket: dayBucket(now), counter: &usage.Daily},
-		{scope: "month", bucket: monthBucket(now), counter: &usage.Monthly},
+		{scope: "day", bucket: periods.Day, counter: &usage.Daily},
+		{scope: "month", bucket: periods.Month, counter: &usage.Monthly},
 	} {
 		var item QuotaBucket
 		attributionQuery := "attributed_user_id = ?"

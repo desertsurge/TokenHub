@@ -83,7 +83,7 @@ func (s *Server) handleGatewayUserQuotaOverrideItem(w http.ResponseWriter, r *ht
 	}
 	const principalPathPrefix = "/api/internal/user-quota-overrides/"
 	escapedPrincipalID := strings.TrimPrefix(r.URL.EscapedPath(), principalPathPrefix)
-  if escapedPrincipalID == "" {
+	if escapedPrincipalID == "" {
 		writeError(w, r, invalidGatewayUserQuotaOverride())
 		return
 	}

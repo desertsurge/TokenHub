@@ -9,7 +9,7 @@ import (
 
 func gatewayModelGroupPolicyRevisionMigration() dbschema.Migration {
 	return dbschema.Migration{
-		Version:          24,
+		Version:          39,
 		Name:             "add-gateway-model-group-policy-snapshot-revision",
 		Go:               addGatewayModelGroupPolicyRevision,
 		ChecksumOverride: "tokenhub-schema-gateway-model-group-policy-snapshot-revision-v1",

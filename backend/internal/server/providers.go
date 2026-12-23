@@ -180,25 +180,8 @@ func (a MockAdapter) Responses(ctx context.Context, provider Provider, providerM
 }
 
 func (a MockAdapter) Embeddings(ctx context.Context, provider Provider, providerModel string, req EmbeddingsRequest) (any, Usage, error) {
-	input := EmbeddingInputText(req.Input)
-	vector := deterministicEmbedding(input, 8)
-	usage := Usage{PromptTokens: EstimateTextTokens(input)}
-	usage.TotalTokens = usage.PromptTokens
-	return map[string]any{
-		"object": "list",
-		"model":  req.Model,
-		"data": []map[string]any{
-			{
-				"object":    "embedding",
-				"index":     0,
-				"embedding": vector,
-			},
-		},
-		"usage": map[string]any{
-			"prompt_tokens": usage.PromptTokens,
-			"total_tokens":  usage.TotalTokens,
-		},
-	}, usage, nil
+	return a.textEmbeddings(req)
+
 }
 
 // preservesReasoningContent reports whether an OpenAI-compatible upstream
@@ -267,16 +250,12 @@ func (c openAICompatibleCore) chatStream(ctx context.Context, provider Provider,
 		return Usage{}, err
 	}
 	defer resp.Body.Close()
-	return copyOpenAIStreamAndUsageForProvider(w, resp.Body, provider)
+	return copyOpenAIStreamAndUsageWithLimit(w, resp.Body, provider, mediaChatStreamLimit(ctx))
 }
 
 func (c openAICompatibleCore) embeddings(ctx context.Context, provider Provider, providerModel string, req EmbeddingsRequest) (any, Usage, error) {
-	req.Model = providerModel
-	var body map[string]any
-	if err := c.doJSON(ctx, provider, http.MethodPost, providerModel, "/embeddings", req, &body); err != nil {
-		return nil, Usage{}, err
-	}
-	return body, usageFromMap(body), nil
+	return c.textEmbeddings(ctx, provider, providerModel, req)
+
 }
 
 func (c openAICompatibleCore) doJSON(ctx context.Context, provider Provider, method string, model string, endpoint string, payload any, target any) error {
@@ -357,7 +336,14 @@ func (a OpenAICompatibleAdapter) Responses(ctx context.Context, provider Provide
 	req.Model = providerModel
 	req = normalizedResponsesReasoning(req)
 	var body map[string]any
-	if err := a.doJSON(ctx, provider, http.MethodPost, "/responses", req, &body); err != nil {
+	response, err := a.doRaw(ctx, provider, http.MethodPost, "/responses", req, false)
+	if err != nil {
+		return nil, Usage{}, err
+	}
+	defer response.Body.Close()
+	decoder := json.NewDecoder(response.Body)
+	decoder.UseNumber()
+	if err := decoder.Decode(&body); err != nil {
 		return nil, Usage{}, err
 	}
 	return body, usageFromMap(body), nil
@@ -372,10 +358,6 @@ func (a OpenAICompatibleAdapter) OpenResponses(ctx context.Context, provider Pro
 
 func (a OpenAICompatibleAdapter) Embeddings(ctx context.Context, provider Provider, providerModel string, req EmbeddingsRequest) (any, Usage, error) {
 	return a.core().embeddings(ctx, provider, providerModel, req)
-}
-
-func (a OpenAICompatibleAdapter) doJSON(ctx context.Context, provider Provider, method, endpoint string, payload any, target any) error {
-	return a.core().doJSON(ctx, provider, method, "", endpoint, payload, target)
 }
 
 func (a OpenAICompatibleAdapter) doRaw(ctx context.Context, provider Provider, method, endpoint string, payload any, stream bool) (*http.Response, error) {
@@ -466,6 +448,7 @@ type AnthropicAdapter struct {
 	// Streaming calls fall back to Client when it is unset.
 	StreamClient      *http.Client
 	StreamIdleTimeout time.Duration
+	reasoningEfforts  map[string]bool
 }
 
 const (
@@ -560,7 +543,10 @@ func applyAnthropicProviderAuth(req *http.Request, provider Provider) {
 
 func (a AnthropicAdapter) buildRequest(providerModel string, req ChatCompletionRequest) (map[string]any, error) {
 	reasoningEffort := normalizedReasoningEffort(req.ReasoningEffort)
-	if reasoningEffort != nil && !anthropicReasoningEffortSupported(providerModel, *reasoningEffort) {
+	if reasoningEffort != nil && !a.reasoningEfforts[*reasoningEffort] && !anthropicReasoningEffortSupported(providerModel, *reasoningEffort) {
+		if currentAnthropicModelContract(providerModel) != "" {
+			return nil, NewHTTPError(http.StatusBadRequest, "unsupported_reasoning_effort", "This model requires a supported adaptive reasoning effort; use low, medium, high, xhigh, or max")
+		}
 		reasoningEffort = nil
 	}
 	return buildAnthropicRequest(providerModel, req, reasoningEffort)
@@ -668,6 +654,7 @@ type GeminiAdapter struct {
 }
 
 func (a GeminiAdapter) Chat(ctx context.Context, provider Provider, providerModel string, req ChatCompletionRequest) (any, Usage, error) {
+	req.Stream = false
 	payload, err := buildGeminiRequest(providerModel, req)
 	if err != nil {
 		return nil, Usage{}, err
@@ -685,6 +672,7 @@ func (a GeminiAdapter) Chat(ctx context.Context, provider Provider, providerMode
 }
 
 func (a GeminiAdapter) ChatStream(ctx context.Context, provider Provider, providerModel string, req ChatCompletionRequest, w io.Writer) (Usage, error) {
+	req.Stream = true
 	payload, err := buildGeminiRequest(providerModel, req)
 	if err != nil {
 		return Usage{}, err
@@ -717,31 +705,8 @@ func (a GeminiAdapter) Responses(ctx context.Context, provider Provider, provide
 }
 
 func (a GeminiAdapter) Embeddings(ctx context.Context, provider Provider, providerModel string, req EmbeddingsRequest) (any, Usage, error) {
-	payload := map[string]any{
-		"content": map[string]any{
-			"parts": []map[string]any{{"text": EmbeddingInputText(req.Input)}},
-		},
-	}
-	var body map[string]any
-	if err := a.doJSON(ctx, provider, providerModel, ":embedContent", payload, &body); err != nil {
-		return nil, Usage{}, err
-	}
-	values := []any{}
-	if embedding, ok := body["embedding"].(map[string]any); ok {
-		if raw, ok := embedding["values"].([]any); ok {
-			values = raw
-		}
-	}
-	usage := Usage{PromptTokens: EstimateTextTokens(EmbeddingInputText(req.Input))}
-	usage.TotalTokens = usage.PromptTokens
-	return map[string]any{
-		"object": "list",
-		"model":  req.Model,
-		"data": []map[string]any{
-			{"object": "embedding", "index": 0, "embedding": values},
-		},
-		"usage": map[string]any{"prompt_tokens": usage.PromptTokens, "total_tokens": usage.TotalTokens},
-	}, usage, nil
+	return a.textEmbeddings(ctx, provider, providerModel, req)
+
 }
 
 func (a GeminiAdapter) doJSON(ctx context.Context, provider Provider, model string, action string, payload any, target any) error {
@@ -878,7 +843,7 @@ func isReasoningEffortRejection(err error) bool {
 func anthropicReasoningEffortSupported(model string, effort string) bool {
 	effort = strings.TrimSpace(effort)
 	switch anthropicReasoningEffortModelFamily(model) {
-	case "claude-fable-5", "claude-mythos-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5":
+	case "claude-fable-5", "claude-mythos-5", "claude-opus-5", "claude-haiku-5-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5":
 		return effort == "low" || effort == "medium" || effort == "high" || effort == "xhigh" || effort == "max"
 	case "claude-mythos-preview", "claude-opus-4-6", "claude-sonnet-4-6":
 		return effort == "low" || effort == "medium" || effort == "high" || effort == "max"
@@ -895,6 +860,8 @@ func anthropicReasoningEffortModelFamily(model string) string {
 		"claude-mythos-preview",
 		"claude-fable-5",
 		"claude-mythos-5",
+		"claude-opus-5",
+		"claude-haiku-5-5",
 		"claude-opus-4-8",
 		"claude-opus-4-7",
 		"claude-opus-4-6",
@@ -925,6 +892,9 @@ func anthropicModelBoundary(model string, index int) bool {
 
 func geminiThinkingConfig(model string, effort string) (map[string]any, bool) {
 	effort = strings.TrimSpace(effort)
+	if effort == "xhigh" && geminiSupportsExtraHighThinking(geminiModelID(model)) {
+		return map[string]any{"thinkingLevel": "XHIGH"}, true
+	}
 	modelVersion := geminiModelVersion(model)
 	modelVariant := geminiModelVariant(model)
 	if strings.HasPrefix(modelVersion, "2.5") {
@@ -1022,7 +992,7 @@ func geminiUsage(body map[string]any) Usage {
 
 func usageFromMap(body map[string]any) Usage {
 	usageMap, _ := body["usage"].(map[string]any)
-	inputDetails, _ := firstNonNil(usageMap["prompt_tokens_details"], usageMap["input_tokens_details"]).(map[string]any)
+	inputDetails, _ := firstNonNil(usageMap["prompt_tokens_details"], usageMap["input_tokens_details"], usageMap["input_token_details"]).(map[string]any)
 	outputDetails, _ := firstNonNil(usageMap["completion_tokens_details"], usageMap["output_tokens_details"]).(map[string]any)
 	usage := Usage{
 		PromptTokens: int64FromAny(firstNonNil(usageMap["prompt_tokens"], usageMap["input_tokens"])),
@@ -1085,7 +1055,12 @@ func copyOpenAIStreamAndUsage(w io.Writer, body io.Reader) (Usage, error) {
 }
 
 func copyOpenAIStreamAndUsageForProvider(w io.Writer, body io.Reader, provider Provider) (Usage, error) {
+	return copyOpenAIStreamAndUsageWithLimit(w, body, provider, 0)
+}
+
+func copyOpenAIStreamAndUsageWithLimit(w io.Writer, body io.Reader, provider Provider, eventLimit int) (Usage, error) {
 	events := newSSEDecoder(body)
+	events.assembler.limit = eventLimit
 	var usage Usage
 	for {
 		event, err := events.Next()
@@ -1446,3 +1421,14 @@ func statusForProvider(status int) int {
 	}
 	return http.StatusBadGateway
 }
+
+// protocolControlForwarder is implemented by adapters that forward the OpenAI
+// request body verbatim. Endpoint-neutral protocol controls reach the upstream
+// unchanged for those routes, so they need no model declaration.
+type protocolControlForwarder interface {
+	ForwardsProtocolControls() bool
+}
+
+func (a MockAdapter) ForwardsProtocolControls() bool { return true }
+
+func (a OpenAICompatibleAdapter) ForwardsProtocolControls() bool { return true }

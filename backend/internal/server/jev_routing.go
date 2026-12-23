@@ -31,11 +31,8 @@ func (s *Server) applySemanticRouting(ctx context.Context, routed *RoutedCall, r
 	}
 	text, eligible := jevChatText(req)
 	_, scope := chatCompletionSessionIdentifier(headers, req)
-	return s.applyJevRouting(ctx, routed, text, eligible && scope == sessionScopeNone, func(model ProviderModel) bool {
-		data, _ := json.Marshal(req)
-		parameters := map[string]bool{"max_tokens": req.MaxTokens != 0, "temperature": req.Temperature != nil, "top_p": req.TopP != nil, "tools": req.Tools != nil, "tool_choice": req.ToolChoice != nil, "parallel_tool_calls": req.ParallelToolCalls != nil, "response_format": req.ResponseFormat != nil, "reasoning_effort": req.ReasoningEffort != nil, "stop": req.Stop != nil, "presence_penalty": req.PresencePenalty != nil, "frequency_penalty": req.FrequencyPenalty != nil, "min_p": req.MinP != nil, "top_k": req.TopK != nil}
-		parameters = jevRequestParameters(req.raw, parameters, []string{"model", "messages", "stream", "stream_options", "user", "metadata", "prompt_cache_key"})
-		return jevModelFits(model, len(data), jevOutputBudget(req.raw, req.MaxTokens), parameters) && jevInputModalitiesFit(model, req.Messages)
+	return s.applyJevRouting(ctx, routed, text, eligible && scope == sessionScopeNone, func(model ProviderModel, adapterForwards bool) jevAdmission {
+		return jevChatAdmission(model, req, adapterForwards)
 	})
 }
 
@@ -75,28 +72,23 @@ func jevTextContent(content any) (string, bool) {
 	return jevTextContent(strings.Join(texts, "\n"))
 }
 
-func jevModelFits(model ProviderModel, size, budget int, parameters map[string]bool) bool {
-	if model.Status != StatusActive || budget < 0 {
+// forwardsProtocolControls reports whether the effective adapter for the
+// provider type forwards the OpenAI request body verbatim. The adapter registry
+// is authoritative: a plugin may replace a built-in type, and only the adapter
+// that actually executes should be able to claim forwarding.
+func (s *Server) forwardsProtocolControls(providerType string) bool {
+	if s.adapterRegistry == nil {
 		return false
 	}
-	if len(model.InputModalities) > 0 && !slices.Contains(model.InputModalities, "text") {
+	adapter, err := s.adapterRegistry.Resolve(providerType)
+	if err != nil {
 		return false
 	}
-	if len(model.OutputModalities) > 0 && !slices.Contains(model.OutputModalities, "text") {
-		return false
-	}
-	if model.ContextWindow > 0 && (int64(size) > model.ContextWindow || int64(budget) > model.ContextWindow-int64(size)) {
-		return false
-	}
-	for parameter, used := range parameters {
-		if used && len(model.SupportedParameters) > 0 && !slices.Contains(model.SupportedParameters, parameter) {
-			return false
-		}
-	}
-	return true
+	forwarder, ok := adapter.(protocolControlForwarder)
+	return ok && forwarder.ForwardsProtocolControls()
 }
 
-func (s *Server) applyJevRouting(ctx context.Context, routed *RoutedCall, text string, eligible bool, fits func(ProviderModel) bool) error {
+func (s *Server) applyJevRouting(ctx context.Context, routed *RoutedCall, text string, eligible bool, fits func(ProviderModel, bool) jevAdmission) error {
 	policy := modelSemanticRoutingPolicy(routed.Call.Model)
 	timeout := s.config.SemanticRoutingTimeoutMS
 	if timeout <= 0 {
@@ -129,12 +121,30 @@ func (s *Server) applyJevRouting(ctx context.Context, routed *RoutedCall, text s
 	for _, model := range models {
 		metadata[semanticModelKey{model.ProviderID, model.UpstreamModel}] = model
 	}
+	// Adapter capability is a property of the route's provider, not of the
+	// model declaration, so it is looked up before admission runs.
+	providerTypes := map[semanticModelKey]string{}
+	for _, route := range routed.Routes {
+		providerTypes[semanticKey(route)] = route.Provider.Type
+	}
 	groups := map[string][]RouteSelection{}
 	candidates := []semanticCandidate{}
+	rejections := []jevCandidateRejection{}
 	for _, candidate := range policy.Candidates {
 		key := semanticModelKey{candidate.ProviderID, candidate.ProviderModel}
 		model, exists := metadata[key]
-		if !exists || !fits(model) {
+		if !exists {
+			rejections = append(rejections, jevCandidateRejection{CandidateID: candidate.ID, jevCompatibility: jevReject("model_metadata_missing", "")})
+			continue
+		}
+		if admission := fits(model, s.forwardsProtocolControls(providerTypes[key])); admission.rejected() {
+			// Keep the established single-reason audit contract (first reason)
+			// and attach every parameter rejection alongside it.
+			rejections = append(rejections, jevCandidateRejection{
+				CandidateID:      candidate.ID,
+				jevCompatibility: admission.first(),
+				Missing:          admission.Missing,
+			})
 			continue
 		}
 		for _, route := range routed.Routes {
@@ -143,12 +153,23 @@ func (s *Server) applyJevRouting(ctx context.Context, routed *RoutedCall, text s
 			}
 		}
 		if len(groups[candidate.ID]) == 0 {
+			rejections = append(rejections, jevCandidateRejection{CandidateID: candidate.ID, jevCompatibility: jevReject("route_unavailable", "")})
 			continue
 		}
 		candidates = append(candidates, semanticCandidate{ID: candidate.ID, Model: candidate.ProviderModel, Criteria: candidate.Criteria})
 	}
+	s.recordJevAdmission(routed.Call.RequestID, rejections)
 	if len(candidates) == 0 {
-		return NewHTTPError(503, "jev_no_eligible_candidates", "No configured Jev model can serve this request")
+		err := NewHTTPError(503, "jev_no_eligible_candidates", "No configured Jev model can serve this request")
+		if reasons, truncated := summarizeJevRejections(rejections); len(reasons) > 0 {
+			err.Details = map[string]any{
+				"stage":              "jev_admission",
+				"upstream_attempted": false,
+				"reasons":            reasons,
+				"truncated":          truncated,
+			}
+		}
+		return err
 	}
 	// The default leads deterministic failover. Resource ordering within each
 	// provider/model remains the order produced by the existing planner.
