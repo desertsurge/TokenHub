@@ -1,4 +1,5 @@
 ARG NODE_IMAGE=node:22.23.5-bookworm-slim
+ARG TOKENHUB_VERSION=0.11.0
 
 FROM ${NODE_IMAGE} AS frontend-deps
 
@@ -34,7 +35,7 @@ FROM golang:1.26-alpine AS backend-builder
 
 WORKDIR /src
 ARG GOPROXY=https://proxy.golang.org,direct
-ARG TOKENHUB_VERSION=0.11.0
+ARG TOKENHUB_VERSION
 ARG TOKENHUB_BUILD_TYPE=source
 ENV GOPROXY=$GOPROXY
 RUN apk add --no-cache gcc musl-dev
@@ -52,7 +53,7 @@ RUN cd backend && \
 
 FROM ${NODE_IMAGE} AS image-bundle
 
-ARG TOKENHUB_VERSION=0.11.0
+ARG TOKENHUB_VERSION
 LABEL org.opencontainers.image.version="${TOKENHUB_VERSION}"
 
 COPY --from=backend-builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
@@ -91,7 +92,7 @@ RUN ln -s /usr/local/bin/node /usr/local/lib/tokenhub-image/bin/node && \
 # Assemble and set metadata before the final COPY so changing permissions does
 # not add another layer containing the release binaries and frontend assets.
 FROM ${NODE_IMAGE} AS runtime
-ARG TOKENHUB_VERSION=0.8.0
+ARG TOKENHUB_VERSION
 LABEL org.opencontainers.image.version="${TOKENHUB_VERSION}"
 ENV NODE_ENV=production \
     TOKENHUB_DEPLOYMENT_TYPE=container \
@@ -106,6 +107,8 @@ COPY --chmod=0755 deploy/container/tokenhub-build-id /usr/local/bin/tokenhub-bui
 COPY --chmod=0755 deploy/container/tokenhub-entrypoint /usr/local/bin/tokenhub-entrypoint
 RUN command -v bash >/dev/null && command -v setpriv >/dev/null && \
     test -s /etc/ssl/certs/ca-certificates.crt && \
+    test -n "$TOKENHUB_VERSION" && test "$(cat /usr/local/lib/tokenhub-image/VERSION)" = "$TOKENHUB_VERSION" && \
+    grep -Eq '^[0-9a-f]{64}$' /usr/local/lib/tokenhub-image/BUILD_ID && \
     mkdir -p /app/data /app/plugins /opt/tokenhub && \
     chown node:node /app/data /app/plugins /opt/tokenhub
 
