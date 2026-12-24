@@ -38,12 +38,22 @@ func (s *Server) handleGatewayUserQuota(w http.ResponseWriter, r *http.Request) 
 		writeError(w, r, err)
 		return
 	}
+	var modelGroup *GatewaySelfModelQuota
+	if r.URL.Query().Get("include_model_group") == "true" {
+		group, groupErr := s.store.GatewaySelfModelQuota(tenantID, principalID)
+		if groupErr != nil {
+			group = GatewaySelfModelQuota{State: "unavailable"}
+		}
+		modelGroup = &group
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"data": struct {
-		PolicyConfigured bool             `json:"policy_configured"`
-		Limits           QuotaLimits      `json:"limits"`
-		Usage            QuotaPolicyUsage `json:"usage"`
+		ModelGroup       *GatewaySelfModelQuota `json:"model_group,omitempty"`
+		PolicyConfigured bool                   `json:"policy_configured"`
+		Limits           QuotaLimits            `json:"limits"`
+		Usage            QuotaPolicyUsage       `json:"usage"`
 	}{
 		PolicyConfigured: snapshot.PolicyConfigured,
+		ModelGroup:       modelGroup,
 		Limits:           snapshot.Limits,
 		Usage:            snapshot.Usage,
 	}})

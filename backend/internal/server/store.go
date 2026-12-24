@@ -121,6 +121,7 @@ type Store interface {
 	IsGatewayManagedAdminUser(userID string) bool
 	IsGatewayAssociatedAdminUser(userID string) bool
 	ResolveGatewayManagedQuotaUser(tenantExternalID, principalExternalID string) (AdminUser, error)
+	GatewaySelfModelQuota(tenantExternalID, principalExternalID string) (GatewaySelfModelQuota, error)
 	ResolveAdminQuotaTenant(userID string, requestedTenantID string) (string, error)
 	ListAdminQuotaTenants(userID string) ([]UserQuotaTenant, error)
 	ResolveGatewayManagedOIDCUser(principalID, tenantExternalID, issuer, subject string) (AdminUser, error)
