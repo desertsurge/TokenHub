@@ -698,6 +698,9 @@ func nullableModelGroupLimit(value any) *int64 {
 	if value == nil {
 		return nil
 	}
+	if typed, ok := value.(*int64); ok {
+		return typed
+	}
 	limit := int64Field(map[string]any{"limit": value}, "limit")
 	return &limit
 }

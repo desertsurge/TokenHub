@@ -68,10 +68,11 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	}
 	var first struct {
 		Data struct {
-			ID             string `json:"id"`
-			TenantID       string `json:"tenant_id"`
-			PolicyRevision int64  `json:"policy_revision"`
-			IsDefault      bool   `json:"is_default"`
+			ID             string                         `json:"id"`
+			TenantID       string                         `json:"tenant_id"`
+			PolicyRevision int64                          `json:"policy_revision"`
+			IsDefault      bool                           `json:"is_default"`
+			QuotaTemplate  GatewayModelGroupQuotaTemplate `json:"quota_template"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal([]byte(created.Body), &first); err != nil {
@@ -79,6 +80,9 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 	}
 	if first.Data.ID == "" || first.Data.TenantID != "tenant-1" || first.Data.PolicyRevision != 1 || !first.Data.IsDefault {
 		t.Fatalf("unexpected created group: %+v", first.Data)
+	}
+	if quota := first.Data.QuotaTemplate; quota.DailyTokens == nil || *quota.DailyTokens != 200000 || quota.WeeklyTokens == nil || *quota.WeeklyTokens != 1000000 {
+		t.Fatalf("create response lost the quota template: %s", created.Body)
 	}
 
 	replayed := createGroup("create-a", "external-a", "research", true)
@@ -147,11 +151,20 @@ func TestGatewayModelGroupsCreateReadAndUpdateWithinTenant(t *testing.T) {
 		"request_id": "promote-a", "trace_id": "trace-promote-a", "tenant_id": "tenant-1",
 		"external_group_id": "external-a", "code": "research", "requested_by": "operator-1", "expected_revision": 2,
 		"name": "Research Updated", "description": "", "status": "active", "model_access_mode": "restricted",
-		"models": []string{"model-group-chat"}, "quota_template": map[string]any{"daily_tokens": 250000, "weekly_tokens": 1200000},
+		"models": []string{"model-group-chat"}, "quota_template": map[string]any{"daily_tokens": nil, "weekly_tokens": 1200000},
 		"set_as_default": true,
 	}, "integration_token")
 	if updated.Code != http.StatusOK {
 		t.Fatalf("expected group update, got %d: %s", updated.Code, updated.Body)
+	}
+	var edited struct {
+		Data GatewayModelGroup `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(updated.Body), &edited); err != nil {
+		t.Fatal(err)
+	}
+	if quota := edited.Data.QuotaTemplate; quota.DailyTokens != nil || quota.WeeklyTokens == nil || *quota.WeeklyTokens != 1200000 {
+		t.Fatalf("update response lost the unlimited daily or finite weekly limit: %s", updated.Body)
 	}
 	updatedSnapshot := doJSON(t, app, http.MethodGet, "/api/internal/model-groups/resolution-snapshot?tenant_id=tenant-1", nil, "integration_token")
 	var updatedPolicySnapshot struct {
