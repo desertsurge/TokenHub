@@ -134,6 +134,7 @@ type Store interface {
 	ApplyGatewayModelGroupAssignment(command GatewayModelGroupAssignmentCommand) (GatewayModelGroupAssignmentResult, error)
 	GetGatewayModelGroupAssignment(tenantExternalID string, principalExternalID string) (GatewayModelGroupAssignment, error)
 	GetGatewayModelGroupEnforcement(tenantID string) (bool, error)
+	CheckGatewayModelGroupEnforcement(tenantID, requestedBy string) (bool, *string, error)
 	SetGatewayModelGroupEnforcement(tenantID string, requestedBy string, enabled bool) error
 	ApplyGatewayUserQuotaOverride(input GatewayUserQuotaOverrideInput) (GatewayUserQuotaOverrideResult, error)
 	GetGatewayUserQuotaOverride(tenantID, principalID string) (GatewayUserQuotaOverride, error)

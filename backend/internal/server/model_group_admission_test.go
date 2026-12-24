@@ -448,6 +448,13 @@ func TestModelGroupEnforcementRequiresSignedTenantAndSupportsReadbackAndRollback
 		return response
 	}
 	path := "/api/internal/model-group-enforcement"
+	check := path + "?tenant_id=signed-tenant&preflight=true&requested_by=signed-user"
+	if response := request(http.MethodGet, check, "other-tenant", ""); response.Code != http.StatusUnauthorized {
+		t.Fatalf("cross-tenant preflight accepted: %d", response.Code)
+	}
+	if response := request(http.MethodGet, check, "signed-tenant", ""); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"blocker":"default_group"`) {
+		t.Fatalf("preflight did not report missing default: %d %s", response.Code, response.Body)
+	}
 	if response := request(http.MethodGet, path+"?tenant_id=signed-tenant", "", ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("unsigned enforcement read was accepted: %d %s", response.Code, response.Body)
 	}
@@ -467,11 +474,17 @@ func TestModelGroupEnforcementRequiresSignedTenantAndSupportsReadbackAndRollback
 	}}).Error; err != nil {
 		t.Fatal(err)
 	}
+	if response := request(http.MethodGet, check, "signed-tenant", ""); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"blocker":"missing_assignment"`) {
+		t.Fatalf("preflight did not report missing assignment: %d %s", response.Code, response.Body)
+	}
 	if _, err := store.ApplyGatewayModelGroupAssignment(GatewayModelGroupAssignmentCommand{
 		RequestID: "signed-assignment", TenantID: "signed-tenant", PrincipalID: "signed-user", RelationRevision: 1,
 		ResolutionStatus: "denied", Reason: "organization_binding_denied", ResolutionPath: []string{},
 	}); err != nil {
 		t.Fatal(err)
+	}
+	if response := request(http.MethodGet, check, "signed-tenant", ""); response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"blocker":null`) || !strings.Contains(response.Body.String(), `"enabled":false`) {
+		t.Fatalf("preflight did not allow explicit denial: %d %s", response.Code, response.Body)
 	}
 	if response := request(http.MethodPut, path, "signed-tenant", `{"tenant_id":"signed-tenant","enabled":true,"requested_by":"signed-user"}`); response.Code != http.StatusOK {
 		t.Fatalf("ready tenant was not activated: %d %s", response.Code, response.Body)

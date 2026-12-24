@@ -25,6 +25,15 @@ func (s *Server) handleGatewayModelGroupEnforcement(w http.ResponseWriter, r *ht
 		if !s.requireGatewayIntegrationTenant(w, r, tenantID) {
 			return
 		}
+		if r.URL.Query().Get("preflight") == "true" {
+			enabled, blocker, err := s.store.CheckGatewayModelGroupEnforcement(tenantID, r.URL.Query().Get("requested_by"))
+			if err != nil {
+				writeError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"tenant_id": tenantID, "enabled": enabled, "blocker": blocker})
+			return
+		}
 		enabled, err := s.store.GetGatewayModelGroupEnforcement(tenantID)
 		if err != nil {
 			writeError(w, r, err)
@@ -75,6 +84,34 @@ func gatewayModelGroupEnforcementEnabled(tx *gorm.DB, tenantID string) (bool, er
 	return state.Enabled, nil
 }
 
+func (s *GormStore) CheckGatewayModelGroupEnforcement(tenantID, requestedBy string) (bool, *string, error) {
+	var blocker *string
+	var enabled bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := s.lockScopeForSharedRead(tx, "model_group_tenant", tenantID); err != nil {
+			return err
+		}
+		var tenant GatewayTenant
+		if err := tx.First(&tenant, "external_tenant_id = ? AND status = ? AND deleted_at IS NULL", tenantID, StatusActive).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return NewHTTPError(http.StatusNotFound, "gateway_tenant_unavailable", "Gateway tenant is unavailable")
+			}
+			return err
+		}
+		if err := validateGatewayModelAccessKeyRequester(tx, tenant.ID, requestedBy); err != nil {
+			return err
+		}
+		var err error
+		enabled, err = gatewayModelGroupEnforcementEnabled(tx, tenant.ID)
+		if err != nil || enabled {
+			return err
+		}
+		blocker, err = preflightGatewayModelGroupEnforcement(tx, tenant)
+		return err
+	})
+	return enabled, blocker, err
+}
+
 func (s *GormStore) SetGatewayModelGroupEnforcement(tenantID string, requestedBy string, enabled bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -100,8 +137,12 @@ func (s *GormStore) SetGatewayModelGroupEnforcement(tenantID string, requestedBy
 			return nil
 		}
 		if enabled {
-			if err := preflightGatewayModelGroupEnforcement(tx, tenant); err != nil {
+			blocker, err := preflightGatewayModelGroupEnforcement(tx, tenant)
+			if err != nil {
 				return err
+			}
+			if blocker != nil {
+				return NewHTTPError(http.StatusConflict, "model_group_enforcement_not_ready", "Model group enforcement is not ready: "+*blocker)
 			}
 		}
 		if err := tx.Table("gateway_tenants").Where("id = ?", tenant.ID).Update("model_group_enforcement_enabled", enabled).Error; err != nil {
@@ -116,10 +157,10 @@ func (s *GormStore) SetGatewayModelGroupEnforcement(tenantID string, requestedBy
 	})
 }
 
-func preflightGatewayModelGroupEnforcement(tx *gorm.DB, tenant GatewayTenant) error {
+func preflightGatewayModelGroupEnforcement(tx *gorm.DB, tenant GatewayTenant) (*string, error) {
 	var resources []AdminResource
 	if err := tx.Where("kind = ?", "teams").Find(&resources).Error; err != nil {
-		return err
+		return nil, err
 	}
 	groups := make(map[string]GatewayModelGroup)
 	defaultCount := 0
@@ -134,28 +175,41 @@ func preflightGatewayModelGroupEnforcement(tx *gorm.DB, tenant GatewayTenant) er
 		}
 	}
 	if defaultCount != 1 {
-		return NewHTTPError(http.StatusConflict, "model_group_enforcement_not_ready", "Exactly one active default model group is required")
+		return new("default_group"), nil
 	}
 	var principals []GatewayPrincipal
 	if err := tx.Where("tenant_id = ? AND status = ? AND deleted_at IS NULL", tenant.ID, StatusActive).Find(&principals).Error; err != nil {
-		return err
+		return nil, err
+	}
+	var assignments []GatewayModelGroupAssignment
+	if err := tx.Where("tenant_id = ?", tenant.ID).Find(&assignments).Error; err != nil {
+		return nil, err
+	}
+	byPrincipal := make(map[string]GatewayModelGroupAssignment, len(assignments))
+	for _, assignment := range assignments {
+		byPrincipal[assignment.ExternalPrincipalID] = assignment
 	}
 	for _, principal := range principals {
-		var assignment GatewayModelGroupAssignment
-		if err := tx.First(&assignment, "tenant_id = ? AND external_principal_id = ?", tenant.ID, principal.ExternalPrincipalID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return NewHTTPError(http.StatusConflict, "model_group_enforcement_not_ready", "Active principal has no model group assignment")
-			}
-			return err
+		assignment, found := byPrincipal[principal.ExternalPrincipalID]
+		if !found {
+			return new("missing_assignment"), nil
 		}
 		if assignment.ResolutionStatus == "denied" {
 			continue
 		}
+		if assignment.ResolutionStatus != "resolved" {
+			if assignment.Reason == "primary_organization_missing" {
+				return new("primary_organization_missing"), nil
+			}
+			return new("pending_assignment"), nil
+		}
 		group := groups[assignment.GroupID]
-		if assignment.ResolutionStatus != "resolved" || group.ID == "" || group.Status != StatusActive ||
-			group.ExternalGroupID != assignment.GroupExternalID || group.PolicyRevision != assignment.GroupPolicyRevision {
-			return NewHTTPError(http.StatusConflict, "model_group_enforcement_not_ready", "Active principal has no usable model group")
+		if group.ID == "" || group.Status != StatusActive || group.ExternalGroupID != assignment.GroupExternalID {
+			return new("inactive_group"), nil
+		}
+		if group.PolicyRevision != assignment.GroupPolicyRevision {
+			return new("stale_policy"), nil
 		}
 	}
-	return nil
+	return nil, nil
 }
