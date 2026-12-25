@@ -146,6 +146,7 @@ type Store interface {
 	RebindGatewayModelAccessKeyProject(id string, input GatewayModelAccessKeyProjectInput) (APIKey, error)
 	ListGatewayRequestLogs(filter GatewayRequestLogFilter) (GatewayRequestLogPage, error)
 	GetGatewayUsage(filter GatewayUsageFilter) (GatewayUsageReport, error)
+	GetGatewayClientUsage(filter GatewayClientUsageFilter) ([]GatewayClientUsage, error)
 	CreateProject(project Project) Project
 	CreateProjectChecked(project Project) (Project, error)
 	ListProjects() []Project

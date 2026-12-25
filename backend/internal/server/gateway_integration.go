@@ -37,6 +37,7 @@ func (s *Server) registerGatewayRoutes() {
 	s.mux.HandleFunc("/api/internal/model-access-keys/", s.handleGatewayModelAccessKeyItem)
 	s.mux.HandleFunc("/api/internal/request-logs", s.handleGatewayRequestLogs)
 	s.mux.HandleFunc("/api/internal/usage", s.handleGatewayUsage)
+	s.mux.HandleFunc("/api/internal/client-usage", s.handleGatewayClientUsage)
 	s.mux.HandleFunc("/api/internal/user-quota", s.handleGatewayUserQuota)
 	s.mux.HandleFunc("/api/internal/user-quota-overrides", s.handleGatewayUserQuotaOverrides)
 	s.mux.HandleFunc("/api/internal/user-quota-overrides/", s.handleGatewayUserQuotaOverrideItem)
