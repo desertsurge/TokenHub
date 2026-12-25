@@ -9,6 +9,16 @@ import (
 
 func TestGatewayClientUsage(t *testing.T) {
 	store := NewMemoryStore()
+	for _, entity := range []any{
+		&GatewayTenant{ID: "local", ExternalTenantID: "tenant"},
+		&GatewayProject{ID: "project", TenantID: "local", Name: "Atlas", ExternalProjectID: "p1", OrganizationID: "org"},
+		&GatewayOrganization{ID: "org", TenantID: "local", Name: "Engineering", ExternalOrganizationID: "o1"},
+		&GatewayProject{ID: "foreign", TenantID: "other", Name: "Foreign", ExternalProjectID: "p2"},
+	} {
+		if err := store.db.Create(entity).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
 	app := NewWithConfig(store, Config{IntegrationToken: "integration_token", SecretKey: "test_secret"}).Handler()
 	now := time.Date(2026, 12, 23, 17, 0, 0, 0, time.UTC)
 	for _, key := range []APIKey{
@@ -31,6 +41,10 @@ func TestGatewayClientUsage(t *testing.T) {
 		{ID: "r5", APIKeyID: "k4", StatusCode: 200},
 	} {
 		row.RequestID = row.ID
+		row.ProjectID = "project"
+		if row.ID == "r3" {
+			row.ProjectID = "foreign"
+		}
 		row.CreatedAt = now
 		row.ModelName = "model"
 		if err := store.db.Create(&row).Error; err != nil {
@@ -49,7 +63,7 @@ func TestGatewayClientUsage(t *testing.T) {
 	for _, tc := range []struct {
 		suffix string
 		count  int
-	}{{"&user_id=a", 1}, {"", 3}} {
+	}{{"&user_id=a&attribution=1", 1}, {"", 3}, {"&attribution=1", 3}} {
 		got := doJSON(t, app, http.MethodGet, path+tc.suffix, nil, "integration_token")
 		var body struct {
 			Data []GatewayClientUsage `json:"data"`
@@ -59,7 +73,17 @@ func TestGatewayClientUsage(t *testing.T) {
 		}
 		found := false
 		for _, item := range body.Data {
+			if tc.suffix != "&attribution=1" || item.UserID == "ab" {
+				if item.ProjectID != "" || item.Organization != "" || item.Project != "" {
+					t.Fatalf("unexpected attribution: %+v", item)
+				}
+			} else if item.Project != "Atlas" || item.Organization != "Engineering" || item.ProjectID != "p1" || item.OrganizationID != "o1" {
+				t.Fatalf("missing attribution: %+v", item)
+			}
 			if item.Client == "AcmeAI" {
+				if len(item.Versions) != 2 || item.Versions[0] != "2.7.1" || item.Versions[1] != "2.8.0" {
+					t.Fatalf("bad versions: %+v", item)
+				}
 				found = true
 				if item.Requests != 2 || item.Errors != 1 || item.Tokens != 26 || item.UserID != "a" || item.Date != "2026-12-24" {
 					t.Fatalf("bad aggregation: %+v", item)
@@ -69,6 +93,16 @@ func TestGatewayClientUsage(t *testing.T) {
 		if !found {
 			t.Fatal("missing AcmeAI")
 		}
+	}
+}
+
+func TestGatewayVersionSamples(t *testing.T) {
+	var versions []string
+	for _, agent := range []string{"App/1.1.1 (Linux)", "App/1.1.1", "App/1.0-private", "App/2.0.0/extra", "App/9.0", "App/3.2", "App/0.8", "App/222222222222222222222222222222.1"} {
+		versions = addClientVersion(versions, agent)
+	}
+	if len(versions) != 3 || versions[0] != "0.8" || versions[1] != "1.1.1" || versions[2] != "3.2" {
+		t.Fatalf("unexpected samples: %v", versions)
 	}
 }
 
